@@ -9,7 +9,9 @@ import '../model/device_node.dart';
 import '../model/enums.dart';
 import '../model/topology.dart';
 import '../modules/dhcp_module.dart';
+import '../modules/dns_module.dart';
 import '../modules/protocol_module.dart';
+import '../modules/tcp_http_module.dart';
 import '../net/network_types.dart';
 import '../pdu/ipv4_icmp_packet.dart';
 import '../pdu/link_frame.dart';
@@ -447,6 +449,47 @@ final class SimulationEngine {
     final dev = topology.devices[devId];
     if (dev == null) throw ArgumentError('Unknown device "$devId"');
     return stackFor(devId).dhcp!.startRenew(dev, ifaceName, this);
+  }
+
+  /// Resolves [hostname] via DNS (UDP/53) using [srcDeviceId]'s configured DNS server.
+  DnsLookupJob startDnsLookup(String srcDeviceId, String hostname) {
+    syncStacks();
+    final dev = topology.devices[srcDeviceId];
+    if (dev == null) throw ArgumentError('Unknown device "$srcDeviceId"');
+    return stackFor(srcDeviceId).dns!.startLookup(dev, hostname, this);
+  }
+
+  /// Performs an HTTP GET (with DNS + simplified TCP 3-way handshake).
+  HttpGetJob startHttpGet(String srcDeviceId, String url) {
+    syncStacks();
+    final dev = topology.devices[srcDeviceId];
+    if (dev == null) throw ArgumentError('Unknown device "$srcDeviceId"');
+    return stackFor(srcDeviceId).tcpHttp!.startHttpGet(dev, url, this);
+  }
+
+  /// Verifies L3 + TCP/23 reachability to [targetIp] for simulated Telnet.
+  TelnetConnectJob startTelnetProbe(String srcDeviceId, Ipv4Address targetIp) {
+    syncStacks();
+    final dev = topology.devices[srcDeviceId];
+    if (dev == null) throw ArgumentError('Unknown device "$srcDeviceId"');
+    return stackFor(srcDeviceId).tcpHttp!.startTelnetProbe(dev, targetIp, this);
+  }
+
+  /// Pings either a literal IPv4 or a DNS hostname (resolving via DNS first).
+  HostPingJob startPingTarget(
+    String srcDeviceId,
+    String ipOrHostname, {
+    int count = 4,
+    bool? iosStyle,
+  }) {
+    syncStacks();
+    return HostPingJob(
+      engine: this,
+      sourceDeviceId: srcDeviceId,
+      targetHost: ipOrHostname,
+      count: count,
+      iosStyle: iosStyle,
+    );
   }
 
   /// Launches a one-shot Simple PDU (ICMP Echo) between two configured devices.
