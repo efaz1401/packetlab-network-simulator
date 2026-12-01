@@ -15,6 +15,7 @@ class CiscoLab {
   final Topology topology;
   late final SimulationEngine engine;
   final Map<String, CiscoCliRunner> _clis = {};
+  final Map<String, CiscoCliRunner> _hosts = {};
 
   DeviceNode add(
     String templateId,
@@ -73,6 +74,11 @@ class CiscoLab {
       throw StateError('Device $id (${d.modelId}) has no IOS CLI dialect');
     }
     final session = TerminalSession(dialect: dialect, includeBootBanner: false);
+    return CiscoCliRunner(session, engine);
+  });
+
+  CiscoCliRunner host(String id) => _hosts.putIfAbsent(id, () {
+    final session = HostCliSession(dev(id), topology, engine);
     return CiscoCliRunner(session, engine);
   });
 
