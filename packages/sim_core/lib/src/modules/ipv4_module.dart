@@ -1,0 +1,350 @@
+import '../engine/frame_event.dart';
+import '../engine/sim_constants.dart';
+import '../engine/simulation_engine.dart';
+import '../model/device_config.dart';
+import '../model/device_node.dart';
+import '../model/enums.dart';
+import '../net/network_types.dart';
+import '../pdu/ipv4_icmp_packet.dart';
+import '../pdu/link_frame.dart';
+import '../routing/routing_table.dart';
+import 'protocol_module.dart';
+
+/// Layer 3 IPv4 forwarding, local delivery, Serial HDLC framing bypass, and L4 demultiplexing.
+final class Ipv4Module implements ProtocolModule {
+  @override
+  void start(DeviceNode device, SimulationEngine engine) {}
+
+  @override
+  void stop(DeviceNode device, SimulationEngine engine) {}
+
+  int defaultTtlFor(DeviceNode dev) =>
+      (dev.role == DeviceRole.pc || dev.role == DeviceRole.server)
+          ? SimConstants.hostDefaultTtl
+          : SimConstants.ciscoDefaultTtl;
+
+  /// Originates and routes an IPv4 packet from [dev] toward [dstIp].
+  /// Returns `false` if no route exists (destination unreachable locally).
+  bool sendPacket(
+    DeviceNode dev, {
+    required Ipv4Address dstIp,
+    required int protocol,
+    required PduPayload payload,
+    Ipv4Address? srcIpOverride,
+    String? forceEgressInterface,
+    int? ttl,
+    String? pduTagId,
+    required SimulationEngine engine,
+    List<OsiLayerStep>? upperOutLayers,
+  }) {
+    String egressIface;
+    Ipv4Address nextHopIp;
+    if (forceEgressInterface != null) {
+      egressIface = forceEgressInterface;
+      nextHopIp = dstIp;
+    } else {
+      final rib = RoutingTable.buildFor(dev, engine.topology);
+      final resolved = rib.resolve(dstIp);
+      if (resolved == null) return false;
+      egressIface = resolved.egressInterface;
+      nextHopIp = resolved.nextHopIp;
+    }
+
+    final egressCfg = dev.config.interfaces[egressIface];
+    final srcIp = srcIpOverride ?? egressCfg?.ip ?? Ipv4Address.zero;
+    final pkt = Ipv4Packet(
+      srcIp: srcIp,
+      dstIp: dstIp,
+      ttl: ttl ?? defaultTtlFor(dev),
+      protocol: protocol,
+      payload: payload,
+    );
+
+    final outLayers = <OsiLayerStep>[
+      ...?upperOutLayers,
+      OsiLayerStep(
+        layerNumber: 3,
+        summary: 'IP Header: Src $srcIp >> Dst $dstIp (TTL=${pkt.ttl})',
+        details: ['Originating IPv4 packet toward $dstIp via $egressIface (next-hop $nextHopIp).'],
+        action: OsiAction.encapsulate,
+      ),
+    ];
+
+    _transmitOverInterface(dev, egressIface, nextHopIp, pkt, engine, outLayers: outLayers, pduTagId: pduTagId);
+    return true;
+  }
+
+  void handleIngress(
+    DeviceNode dev,
+    String ingressIface,
+    LinkFrame frame,
+    SimulationEngine engine,
+    List<OsiLayerStep> inLayers,
+  ) {
+    if (frame.payload is! Ipv4Packet) return;
+    final pkt = frame.payload as Ipv4Packet;
+    final physPort = dev.config.interfaces[ingressIface]?.parentInterfaceName ?? ingressIface;
+    final peerId = dev.tryPort(physPort) != null
+        ? engine.topology.findPeer(PortRef(dev.id, physPort))?.device.id
+        : null;
+
+    // Check local delivery (own interface IP, directed/limited broadcast, or multicast).
+    if (_isLocalDestination(dev, ingressIface, pkt.dstIp)) {
+      inLayers.add(
+        OsiLayerStep(
+          layerNumber: 3,
+          summary: 'IP Header: Src ${pkt.srcIp} >> Dst ${pkt.dstIp}',
+          details: ['Destination IP ${pkt.dstIp} matches ${dev.config.hostname}. Decapsulating to protocol ${pkt.protocol}.'],
+          action: OsiAction.deEncapsulate,
+        ),
+      );
+      _deliverLocal(dev, ingressIface, frame, pkt, engine, inLayers);
+      return;
+    }
+
+    final canRoute = dev.role == DeviceRole.router ||
+        (dev.role == DeviceRole.l3Switch && dev.config.ipRouting);
+    if (!canRoute) {
+      engine.recordFrameEvent(
+        protocol: pkt.protocolType,
+        lastDeviceId: peerId,
+        atDeviceId: dev.id,
+        ingressPortName: physPort,
+        inboundFrame: frame,
+        inLayers: [
+          ...inLayers,
+          OsiLayerStep(
+            layerNumber: 3,
+            summary: 'IP Destination Mismatch (Host)',
+            details: ['${dev.config.hostname} is not a router; dropping packet for ${pkt.dstIp}.'],
+            action: OsiAction.drop,
+          ),
+        ],
+        dropped: true,
+        dropReason: 'Host IP mismatch',
+      );
+      return;
+    }
+
+    // Decrement TTL before routing.
+    final nextTtl = pkt.ttl - 1;
+    if (nextTtl <= 0) {
+      inLayers.add(
+        OsiLayerStep(
+          layerNumber: 3,
+          summary: 'IP TTL Expired (TTL=0)',
+          details: ['Packet TTL reached 0 on ${dev.config.hostname}; dropping and sending ICMP Time Exceeded.'],
+          action: OsiAction.drop,
+        ),
+      );
+      engine.recordFrameEvent(
+        protocol: pkt.protocolType,
+        lastDeviceId: peerId,
+        atDeviceId: dev.id,
+        ingressPortName: physPort,
+        inboundFrame: frame,
+        inLayers: inLayers,
+        dropped: true,
+        dropReason: 'TTL exceeded',
+      );
+      if (pkt.payload is IcmpPacket) {
+        final orig = pkt.payload as IcmpPacket;
+        if (orig.type != IcmpPacket.typeTimeExceeded && orig.type != IcmpPacket.typeDestUnreachable) {
+          final myIp = dev.config.interfaces[ingressIface]?.ip;
+          sendPacket(
+            dev,
+            dstIp: pkt.srcIp,
+            srcIpOverride: myIp,
+            protocol: 1,
+            payload: IcmpPacket(
+              type: IcmpPacket.typeTimeExceeded,
+              code: 0,
+              identifier: orig.identifier,
+              sequence: orig.sequence,
+              originalDstIp: pkt.dstIp,
+            ),
+            engine: engine,
+          );
+        }
+      }
+      return;
+    }
+
+    final rib = RoutingTable.buildFor(dev, engine.topology);
+    final resolved = rib.resolve(pkt.dstIp);
+    if (resolved == null) {
+      inLayers.add(
+        OsiLayerStep(
+          layerNumber: 3,
+          summary: 'No Route to ${pkt.dstIp}',
+          details: ['Routing table lookup failed for ${pkt.dstIp}. Dropping and sending ICMP Unreachable.'],
+          action: OsiAction.drop,
+        ),
+      );
+      engine.recordFrameEvent(
+        protocol: pkt.protocolType,
+        lastDeviceId: peerId,
+        atDeviceId: dev.id,
+        ingressPortName: physPort,
+        inboundFrame: frame,
+        inLayers: inLayers,
+        dropped: true,
+        dropReason: 'No route to host',
+      );
+      if (pkt.payload is IcmpPacket) {
+        final orig = pkt.payload as IcmpPacket;
+        if (orig.type == IcmpPacket.typeEchoRequest) {
+          final myIp = dev.config.interfaces[ingressIface]?.ip;
+          sendPacket(
+            dev,
+            dstIp: pkt.srcIp,
+            srcIpOverride: myIp,
+            protocol: 1,
+            payload: IcmpPacket(
+              type: IcmpPacket.typeDestUnreachable,
+              code: 1,
+              identifier: orig.identifier,
+              sequence: orig.sequence,
+              originalDstIp: pkt.dstIp,
+            ),
+            engine: engine,
+          );
+        }
+      }
+      return;
+    }
+
+    final forwarded = pkt.withTtl(nextTtl);
+    inLayers.add(
+      OsiLayerStep(
+        layerNumber: 3,
+        summary: 'IP Lookup: ${pkt.dstIp} via ${resolved.egressInterface}',
+        details: [
+          'Matched ${resolved.route.network}/${resolved.route.mask.prefixLength} (${resolved.route.source.name}).',
+          'Decremented TTL to $nextTtl; forwarding to next-hop ${resolved.nextHopIp}.',
+        ],
+        action: OsiAction.transfer,
+      ),
+    );
+    final outLayers = <OsiLayerStep>[
+      OsiLayerStep(
+        layerNumber: 3,
+        summary: 'IP Header: Src ${forwarded.srcIp} >> Dst ${forwarded.dstIp} (TTL=$nextTtl)',
+        details: ['Forwarding out ${resolved.egressInterface} to ${resolved.nextHopIp}.'],
+        action: OsiAction.encapsulate,
+      ),
+    ];
+
+    final egressPhys = dev.config.interfaces[resolved.egressInterface]?.parentInterfaceName ?? resolved.egressInterface;
+    engine.recordFrameEvent(
+      protocol: forwarded.protocolType,
+      lastDeviceId: peerId,
+      atDeviceId: dev.id,
+      ingressPortName: physPort,
+      egressPortNames: [egressPhys],
+      inboundFrame: frame,
+      outboundFrame: frame is HdlcFrame
+          ? HdlcFrame(etherType: 0x0800, payload: forwarded)
+          : EthernetFrame(
+              srcMac: dev.macFor(resolved.egressInterface),
+              dstMac: dev.runtime.arp[resolved.nextHopIp]?.mac ?? MacAddress.broadcast,
+              etherType: 0x0800,
+              payload: forwarded,
+            ),
+      inLayers: inLayers,
+      outLayers: outLayers,
+    );
+
+    _transmitOverInterface(
+      dev,
+      resolved.egressInterface,
+      resolved.nextHopIp,
+      forwarded,
+      engine,
+      recordOrigin: false,
+    );
+  }
+
+  void _transmitOverInterface(
+    DeviceNode dev,
+    String egressIface,
+    Ipv4Address nextHopIp,
+    Ipv4Packet pkt,
+    SimulationEngine engine, {
+    bool recordOrigin = true,
+    List<OsiLayerStep>? outLayers,
+    String? pduTagId,
+  }) {
+    final physName = dev.config.interfaces[egressIface]?.parentInterfaceName ?? egressIface;
+    final physPort = dev.tryPort(physName);
+    if (physPort != null && physPort.media == PortMedia.serial) {
+      // Serial WAN uses Cisco HDLC point-to-point framing (NO ARP!).
+      final hdlc = HdlcFrame(etherType: 0x0800, payload: pkt);
+      final layers = <OsiLayerStep>[
+        ...?outLayers,
+        const OsiLayerStep(
+          layerNumber: 2,
+          summary: 'Cisco HDLC Point-to-Point',
+          details: ['Encapsulating IPv4 packet in HDLC frame (no ARP needed on Serial link).'],
+          action: OsiAction.encapsulate,
+        ),
+        OsiLayerStep(
+          layerNumber: 1,
+          summary: 'Port $physName',
+          details: ['Transmitting HDLC frame out $physName.'],
+          action: OsiAction.transmit,
+        ),
+      ];
+      engine.transmit(dev, physName, hdlc, recordOriginEvent: recordOrigin, outLayers: layers, pduTagId: pduTagId);
+      return;
+    }
+    engine.stackFor(dev.id).arp!.resolveAndSend(
+          dev,
+          egressIface,
+          nextHopIp,
+          pkt,
+          engine,
+          upperOutLayers: outLayers,
+          pduTagId: pduTagId,
+        );
+  }
+
+  bool _isLocalDestination(DeviceNode dev, String ingressIface, Ipv4Address dst) {
+    if (dst.isBroadcast || dst.isMulticast) return true;
+    for (final cfg in dev.config.interfaces.values) {
+      if (cfg.ip == null || !cfg.adminUp) continue;
+      if (cfg.ip == dst) return true;
+      if (cfg.name == ingressIface && cfg.mask != null && cfg.mask!.broadcastOf(cfg.ip!) == dst) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  void _deliverLocal(
+    DeviceNode dev,
+    String ingressIface,
+    LinkFrame frame,
+    Ipv4Packet pkt,
+    SimulationEngine engine,
+    List<OsiLayerStep> inLayers,
+  ) {
+    final stack = engine.stackFor(dev.id);
+    if (pkt.protocol == 1 && pkt.payload is IcmpPacket && stack.icmp != null) {
+      stack.icmp!.handleIngress(dev, ingressIface, frame, pkt, pkt.payload as IcmpPacket, engine, inLayers);
+      return;
+    }
+    if (pkt.protocol == 17 && stack.onReceiveUdp != null) {
+      stack.onReceiveUdp!(dev, ingressIface, frame, pkt, engine, inLayers);
+      return;
+    }
+    if (pkt.protocol == 6 && stack.onReceiveTcp != null) {
+      stack.onReceiveTcp!(dev, ingressIface, frame, pkt, engine, inLayers);
+      return;
+    }
+    if (pkt.protocol == 89 && stack.onReceiveOspf != null) {
+      stack.onReceiveOspf!(dev, ingressIface, frame, pkt, engine, inLayers);
+      return;
+    }
+  }
+}

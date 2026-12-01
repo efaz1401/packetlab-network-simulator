@@ -3,11 +3,14 @@ import 'dart:math';
 
 import 'package:collection/collection.dart';
 
+import '../jobs/ping_traceroute_jobs.dart';
 import '../model/device_config.dart';
 import '../model/device_node.dart';
 import '../model/enums.dart';
 import '../model/topology.dart';
 import '../modules/protocol_module.dart';
+import '../net/network_types.dart';
+import '../pdu/ipv4_icmp_packet.dart';
 import '../pdu/link_frame.dart';
 import 'frame_event.dart';
 import 'sim_constants.dart';
@@ -41,6 +44,7 @@ final class SimulationEngine {
   int _clockMs = 0;
   int _nextSeq = 1;
   int _nextEventId = 1;
+  int _nextJobId = 1;
   SimMode _mode = SimMode.realtime;
   bool constantDelay = true;
   bool _bufferFull = false;
@@ -369,6 +373,118 @@ final class SimulationEngine {
     _bufferFull = false;
     _cursorIndex = -1;
     notifyChanged();
+  }
+
+  /// Starts an async virtual-time Ping job from [srcDeviceId] to [targetIp].
+  PingJob startPing(
+    String srcDeviceId,
+    Ipv4Address targetIp, {
+    int count = 4,
+    bool? iosStyle,
+  }) {
+    syncStacks();
+    final src = topology.devices[srcDeviceId];
+    if (src == null) throw ArgumentError('Unknown device "$srcDeviceId"');
+    final isIos = iosStyle ??
+        (src.role == DeviceRole.router ||
+            src.role == DeviceRole.l2Switch ||
+            src.role == DeviceRole.l3Switch);
+    return PingJob(
+      engine: this,
+      source: src,
+      targetIp: targetIp,
+      count: count,
+      iosStyle: isIos,
+      identifier: _nextJobId++,
+    );
+  }
+
+  /// Starts an async virtual-time Traceroute job from [srcDeviceId] to [targetIp].
+  TracerouteJob startTraceroute(
+    String srcDeviceId,
+    Ipv4Address targetIp, {
+    int maxHops = 30,
+  }) {
+    syncStacks();
+    final src = topology.devices[srcDeviceId];
+    if (src == null) throw ArgumentError('Unknown device "$srcDeviceId"');
+    return TracerouteJob(
+      engine: this,
+      source: src,
+      targetIp: targetIp,
+      maxHops: maxHops,
+      identifier: _nextJobId++,
+    );
+  }
+
+  /// Launches a one-shot Simple PDU (ICMP Echo) between two configured devices.
+  SimplePduStatus sendSimplePdu(String srcId, String dstId, {String colorHex = '#4CAF50'}) {
+    syncStacks();
+    final src = topology.devices[srcId];
+    final dst = topology.devices[dstId];
+    if (src == null || dst == null) throw ArgumentError('Unknown device in Simple PDU');
+    final srcIp = _firstActiveIp(src);
+    if (srcIp == null) {
+      throw StateError('${src.displayName} has no functional IP address.');
+    }
+    final dstIp = _firstActiveIp(dst);
+    if (dstIp == null) {
+      throw StateError('${dst.displayName} has no functional IP address.');
+    }
+    final status = SimplePduStatus(
+      id: 'pdu_${_nextJobId++}',
+      sourceDeviceId: srcId,
+      destDeviceId: dstId,
+      type: ProtocolType.icmp,
+      status: PduDeliveryStatus.inProgress,
+      colorHex: colorHex,
+      createdAtMs: _clockMs,
+    );
+    simplePdus.add(status);
+    final pduId = _nextJobId++;
+    void onIcmp(DeviceNode receiver, Ipv4Packet ipv4, IcmpPacket icmp, int nowMs) {
+      if (icmp.identifier != pduId) return;
+      if (icmp.type == IcmpPacket.typeEchoReply) {
+        status.status = PduDeliveryStatus.successful;
+      } else {
+        status.status = PduDeliveryStatus.failed;
+      }
+      stackFor(srcId).icmp?.removeListener(onIcmp);
+      notifyChanged();
+    }
+
+    stackFor(srcId).icmp!.addListener(onIcmp);
+    final sent = stackFor(srcId).ipv4!.sendPacket(
+          src,
+          dstIp: dstIp,
+          protocol: 1,
+          payload: IcmpPacket(type: IcmpPacket.typeEchoRequest, identifier: pduId, sequence: 1),
+          pduTagId: status.id,
+          engine: this,
+        );
+    if (!sent) {
+      status.status = PduDeliveryStatus.failed;
+      stackFor(srcId).icmp?.removeListener(onIcmp);
+    } else {
+      schedule(SimConstants.pcEchoTimeoutMs, () {
+        if (status.status == PduDeliveryStatus.inProgress) {
+          status.status = PduDeliveryStatus.failed;
+          stackFor(srcId).icmp?.removeListener(onIcmp);
+          notifyChanged();
+        }
+      });
+    }
+    notifyChanged();
+    return status;
+  }
+
+  Ipv4Address? _firstActiveIp(DeviceNode dev) {
+    for (final cfg in dev.config.interfaces.values) {
+      if (cfg.ip != null && cfg.adminUp && dev.runtime.portState(cfg.name).lineProtocolUp) {
+        return cfg.ip;
+      }
+    }
+    return null;
   }
 
   void powerCycleAll() {

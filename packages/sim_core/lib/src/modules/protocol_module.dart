@@ -3,9 +3,12 @@ import '../engine/simulation_engine.dart';
 import '../model/device_config.dart';
 import '../model/device_node.dart';
 import '../model/enums.dart';
+import '../pdu/ipv4_icmp_packet.dart';
 import '../pdu/link_frame.dart';
 import 'arp_module.dart';
 import 'hub_module.dart';
+import 'icmp_module.dart';
+import 'ipv4_module.dart';
 import 'nic_module.dart';
 import 'switch_module.dart';
 
@@ -23,6 +26,15 @@ typedef FrameHandlerFn = void Function(
   List<OsiLayerStep> inLayers,
 );
 
+typedef Ipv4UpperHandlerFn = void Function(
+  DeviceNode device,
+  String ingressIface,
+  LinkFrame frame,
+  Ipv4Packet ipv4,
+  SimulationEngine engine,
+  List<OsiLayerStep> inLayers,
+);
+
 /// L2/L3/L4-7 protocol pipeline attached to a single [DeviceNode].
 final class DeviceStack {
   final DeviceNode device;
@@ -30,10 +42,15 @@ final class DeviceStack {
   final SwitchModule? switchMod;
   final NicModule? nic;
   final ArpModule? arp;
+  final Ipv4Module? ipv4;
+  final IcmpModule? icmp;
   FrameHandlerFn? onReceiveIpv4;
   FrameHandlerFn? onReceiveStp;
   FrameHandlerFn? onReceiveDtp;
   FrameHandlerFn? onReceiveCdp;
+  Ipv4UpperHandlerFn? onReceiveUdp;
+  Ipv4UpperHandlerFn? onReceiveTcp;
+  Ipv4UpperHandlerFn? onReceiveOspf;
   final List<ProtocolModule> modules;
 
   DeviceStack({
@@ -42,10 +59,15 @@ final class DeviceStack {
     this.switchMod,
     this.nic,
     this.arp,
+    this.ipv4,
+    this.icmp,
     this.onReceiveIpv4,
     this.onReceiveStp,
     this.onReceiveDtp,
     this.onReceiveCdp,
+    this.onReceiveUdp,
+    this.onReceiveTcp,
+    this.onReceiveOspf,
     List<ProtocolModule>? modules,
   }) : modules = modules ?? <ProtocolModule>[];
 
@@ -108,6 +130,8 @@ final class StackFactory {
     }
     final nic = NicModule();
     final arp = ArpModule();
+    final ipv4 = Ipv4Module();
+    final icmp = IcmpModule();
     if (device.role == DeviceRole.l2Switch || device.role == DeviceRole.l3Switch) {
       final sw = SwitchModule();
       return DeviceStack(
@@ -115,14 +139,20 @@ final class StackFactory {
         switchMod: sw,
         nic: nic,
         arp: arp,
-        modules: [sw, nic, arp],
+        ipv4: ipv4,
+        icmp: icmp,
+        onReceiveIpv4: ipv4.handleIngress,
+        modules: [sw, nic, arp, ipv4, icmp],
       );
     }
     return DeviceStack(
       device: device,
       nic: nic,
       arp: arp,
-      modules: [nic, arp],
+      ipv4: ipv4,
+      icmp: icmp,
+      onReceiveIpv4: ipv4.handleIngress,
+      modules: [nic, arp, ipv4, icmp],
     );
   }
 }
