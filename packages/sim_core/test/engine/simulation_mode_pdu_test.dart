@@ -14,6 +14,7 @@ void main() {
             ..link('pc0:FastEthernet0', 'sw0:FastEthernet0/1')
             ..link('sw0:FastEthernet0/2', 'pc1:FastEthernet0'))
           .build();
+      lab.engine.fastForward(35000);
       lab.engine.mode = SimMode.simulation;
       final pdu = lab.engine.sendSimplePdu('pc0', 'pc1');
       expect(pdu.status, PduDeliveryStatus.inProgress);

@@ -13,6 +13,7 @@ void main() {
       ..link('pc1:FastEthernet0', 'sw0:FastEthernet0/2')
       ..link('pc2:FastEthernet0', 'sw0:FastEthernet0/3'))
       .build();
+    lab.engine.fastForward(35000);
     final m0 = lab.dev('pc0').macFor('FastEthernet0');
     final m1 = lab.dev('pc1').macFor('FastEthernet0');
 
@@ -41,6 +42,7 @@ void main() {
       ..link('pc0:FastEthernet0', 'sw0:FastEthernet0/1')
       ..link('pc1:FastEthernet0', 'sw0:FastEthernet0/2'))
       .build();
+    lab.engine.fastForward(35000);
 
     lab.engine.stackFor('pc0').arp!.resolveAndSend(
           lab.dev('pc0'),

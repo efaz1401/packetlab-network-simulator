@@ -209,6 +209,12 @@ final class SimulationEngine {
     schedule(_hopDelayMs(), () {
       if (!peer.device.poweredOn) return;
       if (!peer.device.runtime.portState(peer.port.name).lineProtocolUp) return;
+      final isEndHost =
+          peer.device.role == DeviceRole.pc || peer.device.role == DeviceRole.server;
+      final isSwitchControl = frame.protocolType == ProtocolType.stp ||
+          frame.protocolType == ProtocolType.dtp ||
+          frame.protocolType == ProtocolType.cdp;
+      if (isEndHost && isSwitchControl) return;
       peer.device.runtime.portState(peer.port.name).rxPackets++;
       stackFor(peer.device.id).receive(peer.port.name, frame, this);
     });

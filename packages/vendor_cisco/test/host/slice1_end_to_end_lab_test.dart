@@ -47,6 +47,7 @@ void main() {
         'ip route 10.0.1.0 255.255.255.0 10.0.12.1',
         'end',
       ]);
+      lab.engine.fastForward(35000);
 
       final ipOut = lab.host('pc0').run(['ipconfig /all']).join('\n');
       expect(ipOut, allOf(contains('10.0.1.10'), contains('255.255.255.0'), contains('10.0.1.1')));

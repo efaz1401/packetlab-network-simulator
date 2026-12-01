@@ -13,6 +13,7 @@ void main() {
       ..link('sw0:FastEthernet0/2', 'r0:GigabitEthernet0/0')
       ..link('r0:GigabitEthernet0/1', 'pc1:FastEthernet0'))
       .build();
+    lab.engine.fastForward(35000);
 
     // Cold ARP on r0->pc1 drops echo #1; echoes #2..#4 succeed
     final job1 = lab.engine.startPing('pc0', Ipv4Address.parse('192.168.2.10'), count: 4);

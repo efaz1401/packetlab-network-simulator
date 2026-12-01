@@ -6,11 +6,13 @@ import '../model/enums.dart';
 import '../pdu/ipv4_icmp_packet.dart';
 import '../pdu/link_frame.dart';
 import 'arp_module.dart';
+import 'cdp_module.dart';
 import 'dtp_module.dart';
 import 'hub_module.dart';
 import 'icmp_module.dart';
 import 'ipv4_module.dart';
 import 'nic_module.dart';
+import 'stp_module.dart';
 import 'switch_module.dart';
 
 /// Base contract for pluggable protocol modules on a [DeviceStack].
@@ -136,6 +138,8 @@ final class StackFactory {
     if (device.role == DeviceRole.l2Switch || device.role == DeviceRole.l3Switch) {
       final sw = SwitchModule();
       final dtp = DtpModule();
+      final stp = StpModule();
+      final cdp = CdpModule();
       return DeviceStack(
         device: device,
         switchMod: sw,
@@ -145,7 +149,22 @@ final class StackFactory {
         icmp: icmp,
         onReceiveIpv4: ipv4.handleIngress,
         onReceiveDtp: dtp.handleIngress,
-        modules: [sw, dtp, nic, arp, ipv4, icmp],
+        onReceiveStp: stp.handleIngress,
+        onReceiveCdp: cdp.handleIngress,
+        modules: [sw, stp, dtp, cdp, nic, arp, ipv4, icmp],
+      );
+    }
+    if (device.role == DeviceRole.router) {
+      final cdp = CdpModule();
+      return DeviceStack(
+        device: device,
+        nic: nic,
+        arp: arp,
+        ipv4: ipv4,
+        icmp: icmp,
+        onReceiveIpv4: ipv4.handleIngress,
+        onReceiveCdp: cdp.handleIngress,
+        modules: [cdp, nic, arp, ipv4, icmp],
       );
     }
     return DeviceStack(
