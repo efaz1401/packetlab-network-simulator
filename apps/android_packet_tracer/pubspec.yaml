@@ -1,7 +1,7 @@
 name: android_packet_tracer
 description: "Offline-first Android network simulator inspired by Cisco Packet Tracer."
 publish_to: 'none'
-version: 0.2.0+2
+version: 0.3.0+3
 resolution: workspace
 
 environment:

@@ -8,6 +8,8 @@ import 'canvas/topology_canvas.dart';
 import 'desktop/pc_desktop_sheet.dart';
 import 'sheets/cable_inspect_sheet.dart';
 import 'sheets/component_drawer_sheet.dart';
+import 'sheets/device_config_sheet.dart';
+import 'sheets/device_tables_sheet.dart';
 import 'sheets/port_picker_sheet.dart';
 import 'simulation/event_list_drawer.dart';
 import 'simulation/packet_animation_layer.dart';
@@ -291,6 +293,30 @@ class _WorkspaceScreenState extends State<WorkspaceScreen>
     }
   }
 
+  Future<void> _openConfig(DeviceNode device) async {
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (_) => FractionallySizedBox(
+        heightFactor: 0.85,
+        child: DeviceConfigSheet(controller: _controller, device: device),
+      ),
+    );
+  }
+
+  Future<void> _openTables(DeviceNode device) async {
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (_) => FractionallySizedBox(
+        heightFactor: 0.8,
+        child: DeviceTablesSheet(controller: _controller, device: device),
+      ),
+    );
+  }
+
   Future<void> _openPduInspector(FrameEvent event) async {
     await showModalBottomSheet<void>(
       context: context,
@@ -492,6 +518,8 @@ class _WorkspaceScreenState extends State<WorkspaceScreen>
                   controller: _controller,
                   onOpenCli: _openCli,
                   onOpenDesktop: _openDesktop,
+                  onOpenConfig: _openConfig,
+                  onOpenTables: _openTables,
                   onStartWire: _handleStartWire,
                   onTapCable: _handleTapCable,
                   onDeleteDevice: _handleDeleteDevice,
