@@ -22,6 +22,7 @@ class TopologyCanvas extends StatefulWidget {
     this.onOpenTables,
     this.onDeleteDevice,
     this.onTapNote,
+    this.onSimplePduTap,
     this.overlay,
   });
 
@@ -34,6 +35,7 @@ class TopologyCanvas extends StatefulWidget {
   final void Function(DeviceNode device)? onOpenTables;
   final void Function(DeviceNode device)? onDeleteDevice;
   final void Function(CanvasNote note)? onTapNote;
+  final void Function(DeviceNode device)? onSimplePduTap;
   final Widget? overlay;
 
   static const double canvasWidth = 2400;
@@ -273,6 +275,10 @@ class _TopologyCanvasState extends State<TopologyCanvas> {
 
   void _handleDeviceTap(DeviceNode dev) {
     final ctrl = widget.controller;
+    if (ctrl.activeTool == WorkspaceTool.simplePdu) {
+      widget.onSimplePduTap?.call(dev);
+      return;
+    }
     if (ctrl.activeTool == WorkspaceTool.delete) {
       if (widget.onDeleteDevice != null) {
         widget.onDeleteDevice!(dev);

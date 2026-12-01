@@ -6,6 +6,8 @@ import 'desktop/pc_desktop_sheet.dart';
 import 'sheets/cable_inspect_sheet.dart';
 import 'sheets/component_drawer_sheet.dart';
 import 'sheets/port_picker_sheet.dart';
+import 'simulation/packet_animation_layer.dart';
+import 'simulation/simulation_bar.dart';
 import 'state/workspace_controller.dart';
 import 'terminal/ios_terminal_sheet.dart';
 
@@ -202,6 +204,25 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
     );
   }
 
+  void _handleSimplePduTap(DeviceNode device) {
+    final srcId = _controller.pendingPduSourceId;
+    if (srcId == null) {
+      _controller.pendingPduSourceId = device.id;
+      _controller.selectDevice(device.id);
+      _showMessage(
+        'Simple PDU source: ${device.displayName}. Tap destination device.',
+      );
+      return;
+    }
+    final err = _controller.triggerSimplePdu(srcId, device.id);
+    _controller.setActiveTool(WorkspaceTool.select);
+    if (err != null) {
+      _showMessage(err);
+    } else {
+      _showMessage('Simple PDU sent to ${device.displayName}.');
+    }
+  }
+
   void _showMessage(String msg) {
     if (!mounted) return;
     ScaffoldMessenger.of(context)
@@ -280,7 +301,18 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
                   onTapCable: _handleTapCable,
                   onDeleteDevice: _handleDeleteDevice,
                   onTapNote: _handleTapNote,
+                  onSimplePduTap: _handleSimplePduTap,
+                  overlay: AnimatedPacketOverlay(
+                    envelopes: _controller.activeEnvelopes,
+                    generation: _controller.envelopeGeneration,
+                    playbackSpeed: _controller.playbackSpeed,
+                    onTapEnvelope: (_) {},
+                  ),
                 ),
+              ),
+              SimulationBar(
+                controller: _controller,
+                onOpenEvents: () {},
               ),
             ],
           ),

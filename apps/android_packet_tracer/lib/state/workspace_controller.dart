@@ -1,10 +1,11 @@
 import 'dart:async';
-import 'dart:ui';
 
 import 'package:cli_framework/cli_framework.dart';
-import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
 import 'package:sim_core/sim_core.dart';
 import 'package:vendor_cisco/vendor_cisco.dart';
+
+import '../simulation/packet_animation_layer.dart';
 
 /// Active canvas interaction tool.
 enum WorkspaceTool { select, wire, delete, note, simplePdu }
@@ -55,6 +56,13 @@ class WorkspaceController extends ChangeNotifier {
   bool _disposed = false;
 
   Timer? _realtimeTimer;
+  Timer? _autoPlayTimer;
+  bool _isAutoPlaying = false;
+  double _playbackSpeed = 1.0;
+  List<ActiveEnvelope> _activeEnvelopes = const [];
+  int _envelopeGeneration = 0;
+  String? labTitle;
+  String? labInstructions;
   final List<UndoAction> _undoStack = [];
   final Map<String, TerminalSession> _terminals = {};
   final Map<String, HostCliSession> _hostClis = {};
@@ -63,6 +71,10 @@ class WorkspaceController extends ChangeNotifier {
 
   bool get isRealtimePaused => _realtimePaused;
   bool get canUndoDelete => _undoStack.isNotEmpty;
+  bool get isAutoPlaying => _isAutoPlaying;
+  double get playbackSpeed => _playbackSpeed;
+  List<ActiveEnvelope> get activeEnvelopes => _activeEnvelopes;
+  int get envelopeGeneration => _envelopeGeneration;
 
   void _onRealtimeTick() {
     if (_disposed || _realtimePaused) return;
@@ -101,7 +113,172 @@ class WorkspaceController extends ChangeNotifier {
     notifyListeners();
   }
 
+  void fastForward30s() => fastForward(30000);
+
+  void setMode(SimMode next) {
+    if (engine.mode == next) return;
+    setAutoPlay(false);
+    _activeEnvelopes = const [];
+    _envelopeGeneration++;
+    engine.mode = next;
+    notifyListeners();
+  }
+
+  void setPlaybackSpeed(double speed) {
+    _playbackSpeed = speed.clamp(0.5, 3.0);
+    if (_isAutoPlaying) {
+      setAutoPlay(false);
+      setAutoPlay(true);
+    } else {
+      notifyListeners();
+    }
+  }
+
+  void setAutoPlay(bool playing) {
+    _autoPlayTimer?.cancel();
+    _autoPlayTimer = null;
+    _isAutoPlaying = playing && engine.mode == SimMode.simulation;
+    if (_isAutoPlaying) {
+      final intervalMs = (900 / _playbackSpeed).round().clamp(300, 1800);
+      _autoPlayTimer = Timer.periodic(
+        Duration(milliseconds: intervalMs),
+        (_) {
+          if (_disposed || !_isAutoPlaying) return;
+          final batch = stepForward();
+          if (batch.isEmpty) {
+            setAutoPlay(false);
+          }
+        },
+      );
+    }
+    notifyListeners();
+  }
+
+  List<FrameEvent> stepForward() {
+    if (_disposed) return const [];
+    List<FrameEvent> batch;
+    try {
+      batch = engine.stepForward();
+    } on SimulationOverloadException {
+      setAutoPlay(false);
+      overloadWarning =
+          'Too many events (possible broadcast storm). Simulation paused.';
+      notifyListeners();
+      return const [];
+    }
+    _activeEnvelopes = _buildEnvelopesFor(batch);
+    _envelopeGeneration++;
+    notifyListeners();
+    return batch;
+  }
+
+  void stepBackward() {
+    setAutoPlay(false);
+    engine.stepBackward();
+    _activeEnvelopes = const [];
+    _envelopeGeneration++;
+    notifyListeners();
+  }
+
+  void resetSimulation() {
+    setAutoPlay(false);
+    _activeEnvelopes = const [];
+    _envelopeGeneration++;
+    engine.resetSimulation();
+    notifyListeners();
+  }
+
+  /// Launches a Simple PDU from [srcId] to [dstId]. Returns `null` on success
+  /// or a friendly error message if either device lacks a functional IP.
+  String? triggerSimplePdu(String srcId, String dstId) {
+    try {
+      engine.sendSimplePdu(srcId, dstId);
+    } on StateError catch (e) {
+      return e.message;
+    } on ArgumentError catch (e) {
+      return e.message.toString();
+    }
+    if (engine.mode == SimMode.simulation && engine.historyLog.isNotEmpty) {
+      _activeEnvelopes = _buildEnvelopesFor([engine.historyLog.last]);
+      _envelopeGeneration++;
+    }
+    pendingPduSourceId = null;
+    notifyListeners();
+    return null;
+  }
+
+  void toggleProtocolFilter(ProtocolType protocol) {
+    if (engine.visibleFilters.contains(protocol)) {
+      engine.visibleFilters.remove(protocol);
+    } else {
+      engine.visibleFilters.add(protocol);
+    }
+    notifyListeners();
+  }
+
+  void setAllProtocolFilters(bool enabled) {
+    engine.visibleFilters.clear();
+    if (enabled) {
+      engine.visibleFilters.addAll(ProtocolType.values);
+    }
+    notifyListeners();
+  }
+
+  List<ActiveEnvelope> _buildEnvelopesFor(List<FrameEvent> events) {
+    final result = <ActiveEnvelope>[];
+    for (final ev in events) {
+      final atDev = topology.devices[ev.atDeviceId];
+      if (atDev == null) continue;
+      final atPos = Offset(atDev.x, atDev.y);
+      final color = _colorForProtocol(ev.protocol);
+      if (ev.egressPortNames.isNotEmpty) {
+        for (final port in ev.egressPortNames) {
+          final peer = topology.findPeer(PortRef(ev.atDeviceId, port));
+          if (peer == null) continue;
+          result.add(
+            ActiveEnvelope(
+              event: ev,
+              fromPos: atPos,
+              toPos: Offset(peer.device.x, peer.device.y),
+              color: color,
+            ),
+          );
+        }
+      } else if (ev.lastDeviceId != null) {
+        final fromDev = topology.devices[ev.lastDeviceId!];
+        if (fromDev != null) {
+          result.add(
+            ActiveEnvelope(
+              event: ev,
+              fromPos: Offset(fromDev.x, fromDev.y),
+              toPos: atPos,
+              color: color,
+            ),
+          );
+        }
+      }
+    }
+    return result;
+  }
+
+  static Color _colorForProtocol(ProtocolType p) => switch (p) {
+    ProtocolType.icmp => const Color(0xFF2E7D32),
+    ProtocolType.arp => const Color(0xFF1565C0),
+    ProtocolType.stp => const Color(0xFFEF6C00),
+    ProtocolType.dtp => const Color(0xFF6A1B9A),
+    ProtocolType.cdp => const Color(0xFF00838F),
+    ProtocolType.dhcp => const Color(0xFF283593),
+    ProtocolType.dns => const Color(0xFF00695C),
+    ProtocolType.http || ProtocolType.tcp => const Color(0xFFAD1457),
+    ProtocolType.rip => const Color(0xFF558B2F),
+    ProtocolType.ospf => const Color(0xFFD84315),
+    _ => const Color(0xFF455A64),
+  };
+
   void powerCycleAll() {
+    setAutoPlay(false);
+    _activeEnvelopes = const [];
+    _envelopeGeneration++;
     overloadWarning = null;
     _realtimePaused = false;
     engine.powerCycleAll();
@@ -309,7 +486,15 @@ class WorkspaceController extends ChangeNotifier {
   }
 
   /// Replaces the active topology (e.g., when loading a `.apt.json` lab or starting fresh).
-  void replaceTopology(Topology nextTopology, {int seed = 42}) {
+  void replaceTopology(
+    Topology nextTopology, {
+    int seed = 42,
+    String? title,
+    String? instructions,
+  }) {
+    setAutoPlay(false);
+    _activeEnvelopes = const [];
+    _envelopeGeneration++;
     for (final t in _terminals.values) {
       t.dispose();
     }
@@ -324,6 +509,8 @@ class WorkspaceController extends ChangeNotifier {
     pendingPduSourceId = null;
     overloadWarning = null;
     _realtimePaused = false;
+    labTitle = title;
+    labInstructions = instructions;
     topology = nextTopology;
     topology.recomputeLinkStates();
     engine = SimulationEngine(topology, seed: seed);
@@ -354,6 +541,7 @@ class WorkspaceController extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     _realtimeTimer?.cancel();
+    _autoPlayTimer?.cancel();
     for (final t in _terminals.values) {
       t.dispose();
     }
