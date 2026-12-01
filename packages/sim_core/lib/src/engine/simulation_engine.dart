@@ -8,6 +8,7 @@ import '../model/device_config.dart';
 import '../model/device_node.dart';
 import '../model/enums.dart';
 import '../model/topology.dart';
+import '../modules/dhcp_module.dart';
 import '../modules/protocol_module.dart';
 import '../net/network_types.dart';
 import '../pdu/ipv4_icmp_packet.dart';
@@ -438,6 +439,14 @@ final class SimulationEngine {
       maxHops: maxHops,
       identifier: _nextJobId++,
     );
+  }
+
+  /// Starts an async DHCP DORA renew on [devId]'s [ifaceName] with APIPA fallback.
+  DhcpRenewJob startDhcpRenew(String devId, String ifaceName) {
+    syncStacks();
+    final dev = topology.devices[devId];
+    if (dev == null) throw ArgumentError('Unknown device "$devId"');
+    return stackFor(devId).dhcp!.startRenew(dev, ifaceName, this);
   }
 
   /// Launches a one-shot Simple PDU (ICMP Echo) between two configured devices.

@@ -7,6 +7,7 @@ import '../pdu/ipv4_icmp_packet.dart';
 import '../pdu/link_frame.dart';
 import 'arp_module.dart';
 import 'cdp_module.dart';
+import 'dhcp_module.dart';
 import 'dtp_module.dart';
 import 'hub_module.dart';
 import 'icmp_module.dart';
@@ -14,6 +15,7 @@ import 'ipv4_module.dart';
 import 'nic_module.dart';
 import 'stp_module.dart';
 import 'switch_module.dart';
+import 'udp_module.dart';
 
 /// Base contract for pluggable protocol modules on a [DeviceStack].
 abstract interface class ProtocolModule {
@@ -47,6 +49,8 @@ final class DeviceStack {
   final ArpModule? arp;
   final Ipv4Module? ipv4;
   final IcmpModule? icmp;
+  final UdpModule? udp;
+  final DhcpModule? dhcp;
   FrameHandlerFn? onReceiveIpv4;
   FrameHandlerFn? onReceiveStp;
   FrameHandlerFn? onReceiveDtp;
@@ -64,6 +68,8 @@ final class DeviceStack {
     this.arp,
     this.ipv4,
     this.icmp,
+    this.udp,
+    this.dhcp,
     this.onReceiveIpv4,
     this.onReceiveStp,
     this.onReceiveDtp,
@@ -135,6 +141,9 @@ final class StackFactory {
     final arp = ArpModule();
     final ipv4 = Ipv4Module();
     final icmp = IcmpModule();
+    final udp = UdpModule();
+    final dhcp = DhcpModule();
+    udp.onDhcp = dhcp.handleIngress;
     if (device.role == DeviceRole.l2Switch || device.role == DeviceRole.l3Switch) {
       final sw = SwitchModule();
       final dtp = DtpModule();
@@ -147,11 +156,14 @@ final class StackFactory {
         arp: arp,
         ipv4: ipv4,
         icmp: icmp,
+        udp: udp,
+        dhcp: dhcp,
         onReceiveIpv4: ipv4.handleIngress,
+        onReceiveUdp: udp.handleIngress,
         onReceiveDtp: dtp.handleIngress,
         onReceiveStp: stp.handleIngress,
         onReceiveCdp: cdp.handleIngress,
-        modules: [sw, stp, dtp, cdp, nic, arp, ipv4, icmp],
+        modules: [sw, stp, dtp, cdp, nic, arp, ipv4, icmp, udp, dhcp],
       );
     }
     if (device.role == DeviceRole.router) {
@@ -162,9 +174,12 @@ final class StackFactory {
         arp: arp,
         ipv4: ipv4,
         icmp: icmp,
+        udp: udp,
+        dhcp: dhcp,
         onReceiveIpv4: ipv4.handleIngress,
+        onReceiveUdp: udp.handleIngress,
         onReceiveCdp: cdp.handleIngress,
-        modules: [cdp, nic, arp, ipv4, icmp],
+        modules: [cdp, nic, arp, ipv4, icmp, udp, dhcp],
       );
     }
     return DeviceStack(
@@ -173,8 +188,11 @@ final class StackFactory {
       arp: arp,
       ipv4: ipv4,
       icmp: icmp,
+      udp: udp,
+      dhcp: dhcp,
       onReceiveIpv4: ipv4.handleIngress,
-      modules: [nic, arp, ipv4, icmp],
+      onReceiveUdp: udp.handleIngress,
+      modules: [nic, arp, ipv4, icmp, udp, dhcp],
     );
   }
 }

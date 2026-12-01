@@ -96,4 +96,50 @@ void main() {
     expect(decoded.interfaces['GigabitEthernet0/0.10']!.dot1qVlan, 10);
     expect(decoded.interfaces['GigabitEthernet0/0.10']!.dot1qNative, isTrue);
   });
+
+  test('DeviceConfig JSON round-trips all S4 DHCP/DNS/HTTP service fields', () {
+    final srvCfg = DeviceConfig(
+      hostname: 'SRV1',
+      dhcpExcluded: [
+        (Ipv4Address.parse('192.168.10.1'), Ipv4Address.parse('192.168.10.10')),
+      ],
+      dhcpPools: [
+        DhcpPoolConfig(
+          name: 'LAN10',
+          network: Ipv4Address.parse('192.168.10.0'),
+          mask: SubnetMask.fromPrefixLength(24),
+          defaultRouter: Ipv4Address.parse('192.168.10.1'),
+          dnsServer: Ipv4Address.parse('192.168.10.5'),
+        ),
+      ],
+      interfaces: {
+        'GigabitEthernet0/0': InterfaceConfig(
+          name: 'GigabitEthernet0/0',
+          adminUp: true,
+          ipFromDhcp: true,
+          helperAddress: Ipv4Address.parse('192.168.20.5'),
+        ),
+      },
+      services: ServerServicesConfig(
+        dhcpEnabled: true,
+        dnsEnabled: true,
+        httpEnabled: true,
+        dnsRecords: [
+          DnsRecord(name: 'web.local', type: DnsRecordType.a, value: '10.0.0.5'),
+        ],
+        httpPages: {'/index.html': '<h1>Hi</h1>'},
+      ),
+    );
+    final decoded = DeviceConfig.fromJson(srvCfg.toJson());
+    expect(decoded.dhcpExcluded.single.$2.toString(), '192.168.10.10');
+    expect(decoded.dhcpPools.single.name, 'LAN10');
+    expect(decoded.interfaces['GigabitEthernet0/0']!.ipFromDhcp, isTrue);
+    expect(
+      decoded.interfaces['GigabitEthernet0/0']!.helperAddress.toString(),
+      '192.168.20.5',
+    );
+    expect(decoded.services!.dnsEnabled, isTrue);
+    expect(decoded.services!.dnsRecords.single.name, 'web.local');
+    expect(decoded.services!.httpPages['/index.html'], '<h1>Hi</h1>');
+  });
 }
