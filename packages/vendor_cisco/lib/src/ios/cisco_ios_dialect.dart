@@ -39,6 +39,7 @@ class CiscoIosDialect implements CliDialect {
     _vlanConfigTree = CiscoConfigCommands.buildVlanConfig(this);
     _dhcpPoolConfigTree = CiscoConfigCommands.buildDhcpPoolConfig(this);
     _routerRipConfigTree = CiscoConfigCommands.buildRouterRipConfig(this);
+    _routerOspfConfigTree = CiscoConfigCommands.buildRouterOspfConfig(this);
     if (isTelnetSession) {
       if (_vtyExpectedPassword != null) {
         _authPrompt = _AuthPrompt.vtyPassword;
@@ -73,6 +74,7 @@ class CiscoIosDialect implements CliDialect {
   late final CommandTree _vlanConfigTree;
   late final CommandTree _dhcpPoolConfigTree;
   late final CommandTree _routerRipConfigTree;
+  late final CommandTree _routerOspfConfigTree;
 
   DhcpPoolConfig? get currentDhcpPool {
     final name = activeDhcpPool;
@@ -156,7 +158,7 @@ class CiscoIosDialect implements CliDialect {
       case IosMode.routerRipConfig:
         return _routerRipConfigTree;
       case IosMode.routerOspfConfig:
-        return _globalConfigTree;
+        return _routerOspfConfigTree;
     }
   }
 
@@ -219,6 +221,19 @@ class CiscoIosDialect implements CliDialect {
     }
     device.config.rip ??= RipConfig();
     mode = IosMode.routerRipConfig;
+    return '';
+  }
+
+  String enterRouterOspf(int processId) {
+    if (device.role != DeviceRole.router && device.role != DeviceRole.l3Switch) {
+      return "% Invalid input detected at '^' marker.";
+    }
+    if (device.config.ospf == null) {
+      device.config.ospf = OspfConfig(processId: processId);
+    } else {
+      device.config.ospf!.processId = processId;
+    }
+    mode = IosMode.routerOspfConfig;
     return '';
   }
 

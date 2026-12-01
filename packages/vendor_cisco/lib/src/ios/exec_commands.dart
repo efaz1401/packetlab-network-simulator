@@ -269,6 +269,22 @@ class CiscoExecCommands {
           handler: (_, _) => showIpRoute(d.device, d.topology),
         ),
         CommandNode.keyword(
+          'ospf',
+          help: 'OSPF information',
+          children: [
+            CommandNode.keyword(
+              'neighbor',
+              help: 'Neighbor list',
+              handler: (_, _) => showIpOspfNeighbor(d.device, d.engine.clockMs),
+            ),
+          ],
+        ),
+        CommandNode.keyword(
+          'protocols',
+          help: 'IP routing protocol process parameters and statistics',
+          handler: (_, _) => showIpProtocols(d.device),
+        ),
+        CommandNode.keyword(
           'dhcp',
           help: 'Show items in the DHCP database',
           children: [
@@ -822,6 +838,74 @@ class CiscoExecCommands {
         '${n.platform.padRight(12)}'
         '${CiscoInterfaceParser.abbreviate(n.remotePort)}',
       );
+    }
+    return b.toString().trimRight();
+  }
+
+  static String showIpOspfNeighbor(DeviceNode device, int nowMs) {
+    final neighbors = device.runtime.ospf.neighbors.values.toList()
+      ..sort((a, b) => a.routerId.compareTo(b.routerId));
+    if (neighbors.isEmpty) return '';
+    final b = StringBuffer();
+    b.writeln(
+      'Neighbor ID     Pri   State           Dead Time   Address         Interface',
+    );
+    for (final n in neighbors) {
+      final remSec = ((SimConstants.ospfDeadMs - (nowMs - n.lastHelloMs)) ~/ 1000)
+          .clamp(0, 40);
+      final deadStr = '00:00:${remSec.toString().padLeft(2, '0')}';
+      b.writeln(
+        '${n.routerId.toString().padRight(16)}'
+        '${'0'.padLeft(3)}   '
+        '${n.state.padRight(16)}'
+        '${deadStr.padRight(12)}'
+        '${n.peerIp.toString().padRight(16)}'
+        '${n.interfaceName}',
+      );
+    }
+    return b.toString().trimRight();
+  }
+
+  static String showIpProtocols(DeviceNode device) {
+    final b = StringBuffer();
+    final rip = device.config.rip;
+    if (rip != null) {
+      b.writeln('Routing Protocol is "rip"');
+      b.writeln('  Sending updates every 30 seconds, invalid after 180, flushed after 240');
+      b.writeln('  Default version control: send version ${rip.version}, receive version ${rip.version}');
+      b.writeln('  Automatic network summarization is ${rip.autoSummary ? 'in effect' : 'not in effect'}');
+      b.writeln('  Routing for Networks:');
+      for (final net in rip.networks) {
+        b.writeln('    $net');
+      }
+      if (rip.passiveInterfaces.isNotEmpty) {
+        b.writeln('  Passive Interface(s):');
+        for (final p in rip.passiveInterfaces.toList()..sort()) {
+          b.writeln('    $p');
+        }
+      }
+      b.writeln('  Distance: (default is 120)');
+    }
+    final ospf = device.config.ospf;
+    if (ospf != null) {
+      if (b.isNotEmpty) b.writeln();
+      final rid = device.runtime.ospf.electedRouterId ?? OspfModule.electRouterId(device);
+      b.writeln('Routing Protocol is "ospf ${ospf.processId}"');
+      if (rid != null) {
+        b.writeln('  Router ID $rid');
+      }
+      b.writeln('  Number of areas in this router is 1. 1 normal 0 stub 0 nssa');
+      b.writeln('  Routing for Networks:');
+      for (final n in ospf.networks) {
+        b.writeln('    ${n.network} ${n.wildcard} area ${n.area}');
+      }
+      if (ospf.passiveInterfaces.isNotEmpty) {
+        b.writeln('  Passive Interface(s):');
+        for (final p in ospf.passiveInterfaces.toList()..sort()) {
+          b.writeln('    $p');
+        }
+      }
+      b.writeln('  Distance: (default is 110)');
     }
     return b.toString().trimRight();
   }

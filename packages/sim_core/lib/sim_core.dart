@@ -17,6 +17,7 @@ export 'src/modules/hub_module.dart';
 export 'src/modules/icmp_module.dart';
 export 'src/modules/ipv4_module.dart';
 export 'src/modules/nic_module.dart';
+export 'src/modules/ospf_module.dart';
 export 'src/modules/protocol_module.dart';
 export 'src/modules/rip_module.dart';
 export 'src/modules/stp_module.dart';

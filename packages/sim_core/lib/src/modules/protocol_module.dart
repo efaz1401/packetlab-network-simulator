@@ -14,6 +14,7 @@ import 'hub_module.dart';
 import 'icmp_module.dart';
 import 'ipv4_module.dart';
 import 'nic_module.dart';
+import 'ospf_module.dart';
 import 'rip_module.dart';
 import 'stp_module.dart';
 import 'switch_module.dart';
@@ -161,6 +162,7 @@ final class StackFactory {
       final stp = StpModule();
       final cdp = CdpModule();
       final rip = device.role == DeviceRole.l3Switch ? RipModule() : null;
+      final ospf = device.role == DeviceRole.l3Switch ? OspfModule() : null;
       if (rip != null) {
         udp.onRip = rip.handleIngress;
       }
@@ -178,6 +180,7 @@ final class StackFactory {
         onReceiveIpv4: ipv4.handleIngress,
         onReceiveUdp: udp.handleIngress,
         onReceiveTcp: tcpHttp.handleIngress,
+        onReceiveOspf: ospf?.handleIngress,
         onReceiveDtp: dtp.handleIngress,
         onReceiveStp: stp.handleIngress,
         onReceiveCdp: cdp.handleIngress,
@@ -195,12 +198,14 @@ final class StackFactory {
           dns,
           tcpHttp,
           if (rip != null) rip,
+          if (ospf != null) ospf,
         ],
       );
     }
     if (device.role == DeviceRole.router) {
       final cdp = CdpModule();
       final rip = RipModule();
+      final ospf = OspfModule();
       udp.onRip = rip.handleIngress;
       return DeviceStack(
         device: device,
@@ -215,8 +220,9 @@ final class StackFactory {
         onReceiveIpv4: ipv4.handleIngress,
         onReceiveUdp: udp.handleIngress,
         onReceiveTcp: tcpHttp.handleIngress,
+        onReceiveOspf: ospf.handleIngress,
         onReceiveCdp: cdp.handleIngress,
-        modules: [cdp, nic, arp, ipv4, icmp, udp, dhcp, dns, tcpHttp, rip],
+        modules: [cdp, nic, arp, ipv4, icmp, udp, dhcp, dns, tcpHttp, rip, ospf],
       );
     }
     return DeviceStack(

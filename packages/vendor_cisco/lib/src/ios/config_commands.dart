@@ -130,6 +130,20 @@ class CiscoConfigCommands {
         help: 'Routing Information Protocol (RIP)',
         handler: (_, _) => d.enterRouterRip(),
       ),
+      CommandNode.keyword(
+        'ospf',
+        help: 'Open Shortest Path First (OSPF)',
+        children: [
+          CommandNode.arg(
+            'pid',
+            kind: ArgKind.integer,
+            minInt: 1,
+            maxInt: 65535,
+            help: 'Process ID',
+            handler: (_, args) => d.enterRouterOspf(int.parse(args['pid']!)),
+          ),
+        ],
+      ),
     ],
   );
 
@@ -434,6 +448,24 @@ class CiscoConfigCommands {
                 RipModule.clearForDevice(d.device);
                 return '';
               },
+            ),
+            CommandNode.keyword(
+              'ospf',
+              help: 'Remove OSPF routing process',
+              children: [
+                CommandNode.arg(
+                  'pid',
+                  kind: ArgKind.integer,
+                  minInt: 1,
+                  maxInt: 65535,
+                  help: 'Process ID',
+                  handler: (_, _) {
+                    d.device.config.ospf = null;
+                    OspfModule.clearForDevice(d.device);
+                    return '';
+                  },
+                ),
+              ],
             ),
           ],
         ),
@@ -1367,6 +1399,193 @@ class CiscoConfigCommands {
                 final resolved = CiscoInterfaceParser.resolve(d.device, args['ifSpec']!);
                 if (resolved == null) return "% Invalid input detected at '^' marker.";
                 d.device.config.rip?.passiveInterfaces.remove(resolved);
+                return '';
+              },
+            ),
+          ],
+        ),
+      ],
+    ),
+  ]);
+
+  static CommandTree buildRouterOspfConfig(CiscoIosDialect d) => CommandTree([
+    _exitNode(d, IosMode.globalConfig),
+    _endNode(d),
+    _doNode(d),
+    _interfaceJumpNode(d),
+    _routerJumpNode(d),
+    CommandNode.keyword(
+      'router-id',
+      help: 'Router-id for this OSPF process',
+      children: [
+        CommandNode.arg(
+          'rid',
+          kind: ArgKind.ipv4,
+          help: 'OSPF router-id in IP address format',
+          handler: (_, args) {
+            final rid = Ipv4Address.parse(args['rid']!);
+            d.device.config.ospf?.routerId = rid;
+            d.device.runtime.ospf.electedRouterId = rid;
+            return '';
+          },
+        ),
+      ],
+    ),
+    CommandNode.keyword(
+      'network',
+      help: 'Enable routing on an IP network',
+      children: [
+        CommandNode.arg(
+          'net',
+          kind: ArgKind.ipv4,
+          help: 'Network number',
+          children: [
+            CommandNode.arg(
+              'wc',
+              kind: ArgKind.ipv4,
+              help: 'OSPF wild card bits',
+              children: [
+                CommandNode.keyword(
+                  'area',
+                  help: 'Set the OSPF area ID',
+                  children: [
+                    CommandNode.arg(
+                      'areaId',
+                      kind: ArgKind.integer,
+                      minInt: 0,
+                      maxInt: 4294967295,
+                      help: 'OSPF area ID as a decimal value',
+                      handler: (_, args) {
+                        final ospf = d.device.config.ospf;
+                        if (ospf == null) return '';
+                        final stmt = OspfNetworkStatement(
+                          network: Ipv4Address.parse(args['net']!),
+                          wildcard: Ipv4Address.parse(args['wc']!),
+                          area: int.parse(args['areaId']!),
+                        );
+                        if (!ospf.networks.contains(stmt)) {
+                          ospf.networks.add(stmt);
+                        }
+                        return '';
+                      },
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ],
+        ),
+      ],
+    ),
+    CommandNode.keyword(
+      'passive-interface',
+      help: 'Suppress routing updates on an interface',
+      children: [
+        CommandNode.rest(
+          'ifSpec',
+          help: 'Interface name',
+          handler: (_, args) {
+            final resolved = CiscoInterfaceParser.resolve(d.device, args['ifSpec']!);
+            if (resolved == null) return "% Invalid input detected at '^' marker.";
+            d.device.config.ospf?.passiveInterfaces.add(resolved);
+            return '';
+          },
+        ),
+      ],
+    ),
+    CommandNode.keyword(
+      'default-information',
+      help: 'Control distribution of default information',
+      children: [
+        CommandNode.keyword(
+          'originate',
+          help: 'Distribute a default route',
+          handler: (_, _) {
+            d.device.config.ospf?.defaultInfoOriginate = true;
+            return '';
+          },
+        ),
+      ],
+    ),
+    CommandNode.keyword(
+      'no',
+      help: 'Negate a command or set its defaults',
+      children: [
+        CommandNode.keyword(
+          'router-id',
+          help: 'Clear manual OSPF router-id',
+          handler: (_, _) {
+            d.device.config.ospf?.routerId = null;
+            return '';
+          },
+        ),
+        CommandNode.keyword(
+          'network',
+          help: 'Remove an OSPF network statement',
+          children: [
+            CommandNode.arg(
+              'net',
+              kind: ArgKind.ipv4,
+              help: 'Network number',
+              children: [
+                CommandNode.arg(
+                  'wc',
+                  kind: ArgKind.ipv4,
+                  help: 'OSPF wild card bits',
+                  children: [
+                    CommandNode.keyword(
+                      'area',
+                      help: 'OSPF area ID',
+                      children: [
+                        CommandNode.arg(
+                          'areaId',
+                          kind: ArgKind.integer,
+                          minInt: 0,
+                          maxInt: 4294967295,
+                          help: 'Area ID',
+                          handler: (_, args) {
+                            final stmt = OspfNetworkStatement(
+                              network: Ipv4Address.parse(args['net']!),
+                              wildcard: Ipv4Address.parse(args['wc']!),
+                              area: int.parse(args['areaId']!),
+                            );
+                            d.device.config.ospf?.networks.remove(stmt);
+                            return '';
+                          },
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ],
+        ),
+        CommandNode.keyword(
+          'passive-interface',
+          help: 'Re-enable OSPF on an interface',
+          children: [
+            CommandNode.rest(
+              'ifSpec',
+              help: 'Interface name',
+              handler: (_, args) {
+                final resolved = CiscoInterfaceParser.resolve(d.device, args['ifSpec']!);
+                if (resolved == null) return "% Invalid input detected at '^' marker.";
+                d.device.config.ospf?.passiveInterfaces.remove(resolved);
+                return '';
+              },
+            ),
+          ],
+        ),
+        CommandNode.keyword(
+          'default-information',
+          help: 'Stop originating default route',
+          children: [
+            CommandNode.keyword(
+              'originate',
+              help: 'Stop originating default route',
+              handler: (_, _) {
+                d.device.config.ospf?.defaultInfoOriginate = false;
                 return '';
               },
             ),
