@@ -6,8 +6,16 @@ import 'package:vendor_cisco/vendor_cisco.dart';
 
 import '../state/workspace_controller.dart';
 import '../terminal/ios_terminal_sheet.dart';
+import 'server_services_sheet.dart';
 
-enum _PcDesktopApp { home, ipConfig, commandPrompt, consoleTerminal }
+enum _PcDesktopApp {
+  home,
+  ipConfig,
+  commandPrompt,
+  webBrowser,
+  consoleTerminal,
+  serverServices,
+}
 
 /// Packet Tracer-style PC/Server Desktop utility sheet with IP Configuration,
 /// Command Prompt, and RS232 Console Terminal.
@@ -63,7 +71,15 @@ class _PcDesktopSheetState extends State<PcDesktopSheet> {
                 controller: widget.controller,
                 device: widget.device,
               ),
+              _PcDesktopApp.webBrowser => _WebBrowserView(
+                controller: widget.controller,
+                device: widget.device,
+              ),
               _PcDesktopApp.consoleTerminal => _ConsoleTerminalView(
+                controller: widget.controller,
+                device: widget.device,
+              ),
+              _PcDesktopApp.serverServices => ServerServicesSheet(
                 controller: widget.controller,
                 device: widget.device,
               ),
@@ -78,7 +94,9 @@ class _PcDesktopSheetState extends State<PcDesktopSheet> {
     _PcDesktopApp.home => 'Desktop',
     _PcDesktopApp.ipConfig => 'IP Configuration',
     _PcDesktopApp.commandPrompt => 'Command Prompt',
+    _PcDesktopApp.webBrowser => 'Web Browser',
     _PcDesktopApp.consoleTerminal => 'Terminal',
+    _PcDesktopApp.serverServices => 'Services',
   };
 
   Widget _buildHomeGrid() {
@@ -99,12 +117,24 @@ class _PcDesktopSheetState extends State<PcDesktopSheet> {
           label: 'Command Prompt',
           onTap: () => setState(() => _activeApp = _PcDesktopApp.commandPrompt),
         ),
+        _DesktopTile(
+          icon: Icons.public,
+          label: 'Web Browser',
+          onTap: () => setState(() => _activeApp = _PcDesktopApp.webBrowser),
+        ),
         if (widget.device.role == DeviceRole.pc)
           _DesktopTile(
             icon: Icons.settings_input_hdmi,
             label: 'Terminal',
             onTap: () =>
                 setState(() => _activeApp = _PcDesktopApp.consoleTerminal),
+          ),
+        if (widget.device.role == DeviceRole.server)
+          _DesktopTile(
+            icon: Icons.dns_outlined,
+            label: 'Services',
+            onTap: () =>
+                setState(() => _activeApp = _PcDesktopApp.serverServices),
           ),
       ],
     );
@@ -256,8 +286,33 @@ class _IpConfigViewState extends State<_IpConfigView> {
     setState(() => _statusMsg = 'IP configuration saved.');
   }
 
+  void _requestDhcp() {
+    final job = widget.controller.engine.startDhcpRenew(
+      widget.device.id,
+      'FastEthernet0',
+    );
+    if (widget.controller.engine.mode == SimMode.realtime) {
+      widget.controller.engine.runUntil(() => job.isDone, maxMs: 6000);
+    }
+    final nic = widget.device.config.interfaces['FastEthernet0'];
+    final host = widget.device.config.host ?? HostIpConfig();
+    _ipCtrl.text = nic?.ip?.toString() ?? '';
+    _maskCtrl.text = nic?.mask?.toString() ?? '';
+    _gwCtrl.text = host.gateway?.toString() ?? '';
+    _dnsCtrl.text = host.dns?.toString() ?? '';
+    widget.controller.markDirty();
+    setState(() {
+      _statusMsg = job.succeeded
+          ? 'DHCP request successful.'
+          : (job.assignedApipa
+                ? 'DHCP failed. APIPA is being used.'
+                : 'DHCP request in progress (step simulation).');
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
+    final isDhcp = widget.device.config.host?.dhcp ?? false;
     return ListView(
       padding: EdgeInsets.fromLTRB(
         16,
@@ -266,6 +321,23 @@ class _IpConfigViewState extends State<_IpConfigView> {
         16 + MediaQuery.viewInsetsOf(context).bottom,
       ),
       children: [
+        SegmentedButton<bool>(
+          segments: const [
+            ButtonSegment(value: false, label: Text('Static')),
+            ButtonSegment(value: true, label: Text('DHCP')),
+          ],
+          selected: {isDhcp},
+          onSelectionChanged: (s) {
+            if (s.first) {
+              _requestDhcp();
+            } else {
+              widget.device.config.host ??= HostIpConfig();
+              widget.device.config.host!.dhcp = false;
+              setState(() => _statusMsg = 'Switched to Static IP mode.');
+            }
+          },
+        ),
+        const SizedBox(height: 12),
         TextField(
           controller: _ipCtrl,
           keyboardType: TextInputType.number,
@@ -438,6 +510,127 @@ class _HostPromptViewState extends State<_HostPromptView> {
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+class _WebBrowserView extends StatefulWidget {
+  const _WebBrowserView({
+    required this.controller,
+    required this.device,
+  });
+
+  final WorkspaceController controller;
+  final DeviceNode device;
+
+  @override
+  State<_WebBrowserView> createState() => _WebBrowserViewState();
+}
+
+class _WebBrowserViewState extends State<_WebBrowserView> {
+  final _urlCtrl = TextEditingController(text: 'http://');
+  HttpResponseResult? _response;
+  bool _loading = false;
+
+  @override
+  void dispose() {
+    _urlCtrl.dispose();
+    super.dispose();
+  }
+
+  void _go() {
+    final url = _urlCtrl.text.trim();
+    if (url.isEmpty) return;
+    setState(() => _loading = true);
+    final job = widget.controller.engine.startHttpGet(widget.device.id, url);
+    if (widget.controller.engine.mode == SimMode.realtime) {
+      widget.controller.engine.runUntil(() => job.isDone, maxMs: 6000);
+    }
+    setState(() {
+      _loading = !job.isDone;
+      _response = job.response;
+    });
+  }
+
+  static String _stripHtml(String html) => html
+      .replaceAll(RegExp(r'<br\s*/?>', caseSensitive: false), '\n')
+      .replaceAll(RegExp(r'</(p|h1|h2|h3|div|li)>', caseSensitive: false), '\n')
+      .replaceAll(RegExp(r'<[^>]+>'), '')
+      .trim();
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.all(12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  key: const ValueKey('browser_url_field'),
+                  controller: _urlCtrl,
+                  autocorrect: false,
+                  decoration: const InputDecoration(
+                    labelText: 'URL',
+                    hintText: 'http://site.local/index.html',
+                    border: OutlineInputBorder(),
+                    isDense: true,
+                  ),
+                  onSubmitted: (_) => _go(),
+                ),
+              ),
+              const SizedBox(width: 8),
+              FilledButton(onPressed: _go, child: const Text('Go')),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Expanded(
+            child: Container(
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: Theme.of(context).colorScheme.surfaceContainerLowest,
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(
+                  color: Theme.of(context).colorScheme.outlineVariant,
+                ),
+              ),
+              child: _loading
+                  ? const Center(child: Text('Waiting for HTTP response...'))
+                  : _response == null
+                      ? const Center(
+                          child: Text('Enter a lab URL (e.g. http://web.lab.local) and tap Go.'),
+                        )
+                      : _response!.error != null
+                          ? Center(
+                              child: Text(
+                                _response!.error!,
+                                style: TextStyle(
+                                  color: Theme.of(context).colorScheme.error,
+                                ),
+                              ),
+                            )
+                          : SingleChildScrollView(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    'HTTP ${_response!.statusCode}',
+                                    style: Theme.of(context).textTheme.labelSmall,
+                                  ),
+                                  const Divider(),
+                                  SelectableText(
+                                    _stripHtml(_response!.body),
+                                    style: Theme.of(context).textTheme.bodyLarge,
+                                  ),
+                                ],
+                              ),
+                            ),
+            ),
+          ),
+        ],
       ),
     );
   }
