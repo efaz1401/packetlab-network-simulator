@@ -281,8 +281,8 @@ class _TopologyCanvasState extends State<TopologyCanvas> {
             if (selected != null && ctrl.pendingWireStart == null)
               Positioned(
                 bottom: 12,
-                left: 12,
-                right: 12,
+                left: 8,
+                right: 8,
                 child: Center(
                   child: _DeviceActionPill(
                     device: selected,
@@ -302,6 +302,7 @@ class _TopologyCanvasState extends State<TopologyCanvas> {
                         ctrl.deleteDeviceWithUndo(selected.id);
                       }
                     },
+                    onDismiss: () => ctrl.selectDevice(null),
                   ),
                 ),
               ),
@@ -413,15 +414,17 @@ class _DeviceNodeWidgetState extends State<_DeviceNodeWidget> {
               selected: widget.selected,
             ),
             const SizedBox(height: 2),
-            Text(
-              widget.device.config.hostname !=
-                      widget.device.factoryConfig.hostname
-                  ? widget.device.config.hostname
-                  : widget.device.displayName,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                fontWeight: FontWeight.w600,
+            Flexible(
+              child: Text(
+                widget.device.config.hostname !=
+                        widget.device.factoryConfig.hostname
+                    ? widget.device.config.hostname
+                    : widget.device.displayName,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                  fontWeight: FontWeight.w600,
+                ),
               ),
             ),
           ],
@@ -478,6 +481,7 @@ class _DeviceActionPill extends StatelessWidget {
     required this.onDesktop,
     required this.onWire,
     required this.onDelete,
+    required this.onDismiss,
     this.onConfig,
     this.onTables,
   });
@@ -487,6 +491,7 @@ class _DeviceActionPill extends StatelessWidget {
   final VoidCallback onDesktop;
   final VoidCallback onWire;
   final VoidCallback onDelete;
+  final VoidCallback onDismiss;
   final VoidCallback? onConfig;
   final VoidCallback? onTables;
 
@@ -498,64 +503,142 @@ class _DeviceActionPill extends StatelessWidget {
         device.role == DeviceRole.l3Switch;
     final isHost =
         device.role == DeviceRole.pc || device.role == DeviceRole.server;
+    final scheme = Theme.of(context).colorScheme;
 
-    return Material(
-      elevation: 4,
-      borderRadius: BorderRadius.circular(28),
-      color: Theme.of(context).colorScheme.surfaceContainerHigh,
-      child: SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 8),
-              child: Text(
-                device.displayName,
-                style: Theme.of(context).textTheme.labelLarge,
-              ),
-            ),
-            if (isIos)
-              TextButton.icon(
-                onPressed: onCli,
-                icon: const Icon(Icons.terminal, size: 18),
-                label: const Text('CLI'),
-              ),
-            if (isHost)
-              TextButton.icon(
-                onPressed: onDesktop,
-                icon: const Icon(Icons.computer, size: 18),
-                label: const Text('Desktop'),
-              ),
-            if (onConfig != null && isIos)
-              TextButton.icon(
-                onPressed: onConfig,
-                icon: const Icon(Icons.tune, size: 18),
-                label: const Text('Config'),
-              ),
-            if (onTables != null && device.role != DeviceRole.hub)
-              TextButton.icon(
-                onPressed: onTables,
-                icon: const Icon(Icons.table_chart_outlined, size: 18),
-                label: const Text('Tables'),
-              ),
-            TextButton.icon(
-              onPressed: onWire,
-              icon: const Icon(Icons.cable, size: 18),
-              label: const Text('Connect'),
-            ),
-            IconButton(
-              tooltip: 'Delete Device',
-              icon: Icon(
-                Icons.delete_outline,
-                color: Theme.of(context).colorScheme.error,
-              ),
-              onPressed: onDelete,
-            ),
-          ],
+    final actions = <({IconData icon, String label, VoidCallback onPressed})>[
+      if (isIos) (icon: Icons.terminal, label: 'CLI', onPressed: onCli),
+      if (isHost) (icon: Icons.computer, label: 'Desktop', onPressed: onDesktop),
+      if (onConfig != null && isIos)
+        (icon: Icons.tune, label: 'Config', onPressed: onConfig!),
+      if (onTables != null && device.role != DeviceRole.hub)
+        (
+          icon: Icons.table_chart_outlined,
+          label: 'Tables',
+          onPressed: onTables!,
         ),
-      ),
+      (icon: Icons.cable, label: 'Connect', onPressed: onWire),
+    ];
+
+    final deleteButton = IconButton(
+      tooltip: 'Delete Device',
+      visualDensity: VisualDensity.compact,
+      icon: Icon(Icons.delete_outline, color: scheme.error),
+      onPressed: onDelete,
+    );
+
+    final dismissButton = IconButton(
+      tooltip: 'Close',
+      visualDensity: VisualDensity.compact,
+      iconSize: 18,
+      icon: const Icon(Icons.close),
+      onPressed: onDismiss,
+    );
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        if (constraints.maxWidth < 540) {
+          return Material(
+            elevation: 4,
+            borderRadius: BorderRadius.circular(20),
+            color: scheme.surfaceContainerHigh,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(14, 2, 4, 0),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          device.displayName,
+                          style: Theme.of(context).textTheme.labelLarge,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      dismissButton,
+                    ],
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(6, 0, 6, 6),
+                  child: Row(
+                    children: [
+                      for (final action in actions)
+                        Expanded(
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(12),
+                            onTap: action.onPressed,
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 4,
+                                vertical: 6,
+                              ),
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(action.icon, size: 18),
+                                  const SizedBox(height: 2),
+                                  FittedBox(
+                                    fit: BoxFit.scaleDown,
+                                    child: Text(
+                                      action.label,
+                                      maxLines: 1,
+                                      softWrap: false,
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .labelSmall,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      deleteButton,
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          );
+        }
+
+        return Material(
+          elevation: 4,
+          borderRadius: BorderRadius.circular(28),
+          color: scheme.surfaceContainerHigh,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                    child: Text(
+                      device.displayName,
+                      style: Theme.of(context).textTheme.labelLarge,
+                    ),
+                  ),
+                  for (final action in actions)
+                    TextButton.icon(
+                      style: TextButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                      ),
+                      onPressed: action.onPressed,
+                      icon: Icon(action.icon, size: 18),
+                      label: Text(action.label),
+                    ),
+                  deleteButton,
+                  dismissButton,
+                ],
+              ),
+            ),
+          ),
+        );
+      },
     );
   }
 }

@@ -42,4 +42,48 @@ void main() {
     expect(tester.takeException(), isNull);
     ctrl.dispose();
   });
+
+  testWidgets('simulation_bar_cycles_speed_and_toggles_constant_delay', (tester) async {
+    final ctrl = WorkspaceController(startTicker: false);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          bottomNavigationBar: SimulationBar(
+            controller: ctrl,
+            onOpenEvents: () {},
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('Simulation'));
+    await tester.pumpAndSettle();
+
+    expect(ctrl.playbackSpeed, 1.0);
+    expect(find.text('1.0×'), findsOneWidget);
+    await tester.tap(find.text('1.0×'));
+    await tester.pumpAndSettle();
+    expect(ctrl.playbackSpeed, 2.0);
+    await tester.tap(find.text('2.0×'));
+    await tester.pumpAndSettle();
+    expect(ctrl.playbackSpeed, 3.0);
+    await tester.tap(find.text('3.0×'));
+    await tester.pumpAndSettle();
+    expect(ctrl.playbackSpeed, 0.5);
+    await tester.tap(find.text('0.5×'));
+    await tester.pumpAndSettle();
+    expect(ctrl.playbackSpeed, 1.0);
+
+    final initialDelay = ctrl.constantDelay;
+    await tester.tap(find.byTooltip('Constant Delay'));
+    await tester.pumpAndSettle();
+    expect(ctrl.constantDelay, !initialDelay);
+
+    await tester.tap(find.byTooltip('Constant Delay'));
+    await tester.pumpAndSettle();
+    expect(ctrl.constantDelay, initialDelay);
+
+    expect(tester.takeException(), isNull);
+    ctrl.dispose();
+  });
 }

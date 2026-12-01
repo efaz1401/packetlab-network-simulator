@@ -3,8 +3,8 @@ import 'package:sim_core/sim_core.dart';
 
 import '../state/workspace_controller.dart';
 
-/// Compact bottom bar switching Realtime/Simulation Mode, triggering Simple PDU,
-/// Fast Forward, Power Cycle, and Simulation playback controls.
+/// Responsive full-width bottom simulation control bar switching Realtime /
+/// Simulation Mode, Simple PDU tool, Fast Forward, and playback controls.
 class SimulationBar extends StatelessWidget {
   const SimulationBar({
     super.key,
@@ -14,6 +14,17 @@ class SimulationBar extends StatelessWidget {
 
   final WorkspaceController controller;
   final VoidCallback onOpenEvents;
+
+  static const _speedSteps = <double>[0.5, 1.0, 2.0, 3.0];
+
+  void _cyclePlaybackSpeed() {
+    final current = controller.playbackSpeed;
+    final next = _speedSteps.firstWhere(
+      (s) => s > current + 0.01,
+      orElse: () => _speedSteps.first,
+    );
+    controller.setPlaybackSpeed(next);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -28,137 +39,269 @@ class SimulationBar extends StatelessWidget {
           color: scheme.surfaceContainer,
           child: SafeArea(
             top: false,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-              child: SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    SegmentedButton<SimMode>(
-                      showSelectedIcon: false,
-                      style: const ButtonStyle(
-                        visualDensity: VisualDensity.compact,
-                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            child: SizedBox(
+              width: double.infinity,
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  final isLandscape = constraints.maxWidth >= 600;
+                  final horizontalPad = isLandscape ? 8.0 : 6.0;
+                  final innerWidth =
+                      (constraints.maxWidth - horizontalPad * 2).clamp(
+                    0.0,
+                    double.infinity,
+                  );
+
+                  if (isLandscape) {
+                    return Padding(
+                      padding: EdgeInsets.symmetric(
+                        horizontal: horizontalPad,
+                        vertical: 4,
                       ),
-                      segments: const [
-                        ButtonSegment(
-                          value: SimMode.realtime,
-                          label: Text('Realtime'),
+                      child: _fitFullWidthRow(innerWidth, [
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            _buildModeToggle(context),
+                            const SizedBox(width: 8),
+                            _buildSimplePduButton(context, scheme),
+                          ],
                         ),
-                        ButtonSegment(
-                          value: SimMode.simulation,
-                          label: Text('Simulation'),
+                        if (!isSim)
+                          _buildRealtimeTrailing(context)
+                        else ...[
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: _buildPlaybackControls(context, scheme),
+                          ),
+                          _buildEventsButton(context),
+                        ],
+                      ]),
+                    );
+                  }
+
+                  if (!isSim) {
+                    return Padding(
+                      padding: EdgeInsets.symmetric(
+                        horizontal: horizontalPad,
+                        vertical: 6,
+                      ),
+                      child: _fitFullWidthRow(innerWidth, [
+                        _buildModeToggle(context),
+                        const SizedBox(width: 4),
+                        _buildSimplePduButton(context, scheme),
+                        const SizedBox(width: 4),
+                        _buildRealtimeTrailing(context),
+                      ]),
+                    );
+                  }
+
+                  return Padding(
+                    padding: EdgeInsets.symmetric(
+                      horizontal: horizontalPad,
+                      vertical: 4,
+                    ),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        _fitFullWidthRow(innerWidth, [
+                          _buildModeToggle(context),
+                          const SizedBox(width: 4),
+                          _buildSimplePduButton(context, scheme),
+                          const SizedBox(width: 4),
+                          _buildEventsButton(context),
+                        ]),
+                        const SizedBox(height: 2),
+                        _fitFullWidthRow(
+                          innerWidth,
+                          _buildPlaybackControls(context, scheme),
                         ),
                       ],
-                      selected: {controller.engine.mode},
-                      onSelectionChanged: (s) => controller.setMode(s.first),
                     ),
-                    const SizedBox(width: 8),
-                    ActionChip(
-                      avatar: Icon(
-                        Icons.mail_outline,
-                        size: 16,
-                        color: controller.activeTool == WorkspaceTool.simplePdu
-                            ? scheme.onPrimaryContainer
-                            : null,
-                      ),
-                      backgroundColor:
-                          controller.activeTool == WorkspaceTool.simplePdu
-                              ? scheme.primaryContainer
-                              : null,
-                      label: const Text('Simple PDU'),
-                      onPressed: () => controller.setActiveTool(
-                        controller.activeTool == WorkspaceTool.simplePdu
-                            ? WorkspaceTool.select
-                            : WorkspaceTool.simplePdu,
-                      ),
-                    ),
-                    const SizedBox(width: 6),
-                    if (!isSim) ...[
-                      OutlinedButton.icon(
-                        style: OutlinedButton.styleFrom(
-                          visualDensity: VisualDensity.compact,
-                          padding: const EdgeInsets.symmetric(horizontal: 10),
-                        ),
-                        onPressed: controller.fastForward30s,
-                        icon: const Icon(Icons.fast_forward, size: 16),
-                        label: const Text('+30s'),
-                      ),
-                      const SizedBox(width: 6),
-                      ValueListenableBuilder<int>(
-                        valueListenable: controller.clockMsNotifier,
-                        builder: (context, clockMs, _) {
-                          final clockSec =
-                              (clockMs / 1000.0).toStringAsFixed(1);
-                          return Text(
-                            '${clockSec}s',
-                            style: Theme.of(context).textTheme.labelSmall,
-                          );
-                        },
-                      ),
-                    ] else ...[
-                      IconButton(
-                        tooltip: 'Step Back',
-                        visualDensity: VisualDensity.compact,
-                        icon: const Icon(Icons.skip_previous),
-                        onPressed: controller.stepBackward,
-                      ),
-                      IconButton(
-                        tooltip: controller.isAutoPlaying ? 'Pause' : 'Play',
-                        visualDensity: VisualDensity.compact,
-                        icon: Icon(
-                          controller.isAutoPlaying
-                              ? Icons.pause_circle
-                              : Icons.play_circle,
-                        ),
-                        onPressed: () =>
-                            controller.setAutoPlay(!controller.isAutoPlaying),
-                      ),
-                      IconButton(
-                        tooltip: 'Step Forward',
-                        visualDensity: VisualDensity.compact,
-                        icon: const Icon(Icons.skip_next),
-                        onPressed: controller.stepForward,
-                      ),
-                      IconButton(
-                        tooltip: 'Reset Simulation',
-                        visualDensity: VisualDensity.compact,
-                        icon: const Icon(Icons.replay),
-                        onPressed: controller.resetSimulation,
-                      ),
-                      SizedBox(
-                        width: 90,
-                        child: Slider(
-                          value: controller.playbackSpeed,
-                          min: 0.5,
-                          max: 3.0,
-                          divisions: 5,
-                          label: '${controller.playbackSpeed.toStringAsFixed(1)}x',
-                          onChanged: controller.setPlaybackSpeed,
-                        ),
-                      ),
-                      Badge(
-                        label: Text('${controller.engine.historyLog.length}'),
-                        isLabelVisible: controller.engine.historyLog.isNotEmpty,
-                        child: OutlinedButton.icon(
-                          style: OutlinedButton.styleFrom(
-                            visualDensity: VisualDensity.compact,
-                            padding: const EdgeInsets.symmetric(horizontal: 10),
-                          ),
-                          onPressed: onOpenEvents,
-                          icon: const Icon(Icons.list_alt, size: 16),
-                          label: const Text('Events'),
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
+                  );
+                },
               ),
             ),
           ),
         );
       },
     );
+  }
+
+  Widget _fitFullWidthRow(double minWidth, List<Widget> children) {
+    return FittedBox(
+      fit: BoxFit.scaleDown,
+      alignment: Alignment.center,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(minWidth: minWidth),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: children,
+        ),
+      ),
+    );
+  }
+
+  Widget _buildModeToggle(BuildContext context) {
+    return SegmentedButton<SimMode>(
+      showSelectedIcon: false,
+      style: ButtonStyle(
+        visualDensity: VisualDensity.compact,
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        minimumSize: const WidgetStatePropertyAll(Size(0, 34)),
+        padding: const WidgetStatePropertyAll(
+          EdgeInsets.symmetric(horizontal: 6),
+        ),
+        textStyle: WidgetStatePropertyAll(
+          Theme.of(context).textTheme.labelMedium,
+        ),
+      ),
+      segments: const [
+        ButtonSegment(value: SimMode.realtime, label: Text('Realtime')),
+        ButtonSegment(value: SimMode.simulation, label: Text('Simulation')),
+      ],
+      selected: {controller.engine.mode},
+      onSelectionChanged: (s) => controller.setMode(s.first),
+    );
+  }
+
+  Widget _buildSimplePduButton(BuildContext context, ColorScheme scheme) {
+    final isActive = controller.activeTool == WorkspaceTool.simplePdu;
+    return ActionChip(
+      visualDensity: VisualDensity.compact,
+      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      padding: const EdgeInsets.symmetric(horizontal: 2),
+      labelPadding: const EdgeInsets.only(left: 2, right: 4),
+      avatar: Icon(
+        Icons.mail_outline,
+        size: 15,
+        color: isActive ? scheme.onPrimaryContainer : null,
+      ),
+      backgroundColor: isActive ? scheme.primaryContainer : null,
+      label: Text(
+        'Simple PDU',
+        style: Theme.of(context).textTheme.labelMedium,
+      ),
+      onPressed: () => controller.setActiveTool(
+        isActive ? WorkspaceTool.select : WorkspaceTool.simplePdu,
+      ),
+    );
+  }
+
+  Widget _buildRealtimeTrailing(BuildContext context) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        OutlinedButton.icon(
+          style: OutlinedButton.styleFrom(
+            visualDensity: VisualDensity.compact,
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            minimumSize: const Size(0, 34),
+            padding: const EdgeInsets.symmetric(horizontal: 6),
+          ),
+          onPressed: controller.fastForward30s,
+          icon: const Icon(Icons.fast_forward, size: 15),
+          label: Text(
+            '+30s',
+            style: Theme.of(context).textTheme.labelMedium,
+          ),
+        ),
+        const SizedBox(width: 4),
+        ValueListenableBuilder<int>(
+          valueListenable: controller.clockMsNotifier,
+          builder: (context, clockMs, _) {
+            final clockSec = (clockMs / 1000.0).toStringAsFixed(1);
+            return Text(
+              '${clockSec}s',
+              style: Theme.of(context).textTheme.labelSmall,
+            );
+          },
+        ),
+      ],
+    );
+  }
+
+  Widget _buildEventsButton(BuildContext context) {
+    return Badge(
+      label: Text('${controller.engine.historyLog.length}'),
+      isLabelVisible: controller.engine.historyLog.isNotEmpty,
+      child: OutlinedButton.icon(
+        style: OutlinedButton.styleFrom(
+          visualDensity: VisualDensity.compact,
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          minimumSize: const Size(0, 34),
+          padding: const EdgeInsets.symmetric(horizontal: 8),
+        ),
+        onPressed: onOpenEvents,
+        icon: const Icon(Icons.list_alt, size: 15),
+        label: Text(
+          'Events',
+          style: Theme.of(context).textTheme.labelMedium,
+        ),
+      ),
+    );
+  }
+
+  List<Widget> _buildPlaybackControls(
+    BuildContext context,
+    ColorScheme scheme,
+  ) {
+    return [
+      IconButton(
+        tooltip: 'Step Back',
+        visualDensity: VisualDensity.compact,
+        icon: const Icon(Icons.skip_previous),
+        onPressed: controller.stepBackward,
+      ),
+      IconButton(
+        tooltip: controller.isAutoPlaying ? 'Pause' : 'Play',
+        visualDensity: VisualDensity.compact,
+        icon: Icon(
+          controller.isAutoPlaying ? Icons.pause_circle : Icons.play_circle,
+        ),
+        onPressed: () => controller.setAutoPlay(!controller.isAutoPlaying),
+      ),
+      IconButton(
+        tooltip: 'Step Forward',
+        visualDensity: VisualDensity.compact,
+        icon: const Icon(Icons.skip_next),
+        onPressed: controller.stepForward,
+      ),
+      IconButton(
+        tooltip: 'Reset Simulation',
+        visualDensity: VisualDensity.compact,
+        icon: const Icon(Icons.replay),
+        onPressed: controller.resetSimulation,
+      ),
+      Tooltip(
+        message: 'Playback Speed',
+        child: OutlinedButton(
+          style: OutlinedButton.styleFrom(
+            visualDensity: VisualDensity.compact,
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            minimumSize: const Size(48, 32),
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+          ),
+          onPressed: _cyclePlaybackSpeed,
+          child: Text(
+            '${controller.playbackSpeed.toStringAsFixed(1)}×',
+            style: Theme.of(context).textTheme.labelMedium,
+          ),
+        ),
+      ),
+      IconButton(
+        tooltip: 'Constant Delay',
+        visualDensity: VisualDensity.compact,
+        isSelected: controller.constantDelay,
+        style: IconButton.styleFrom(
+          backgroundColor:
+              controller.constantDelay ? scheme.primaryContainer : null,
+          foregroundColor:
+              controller.constantDelay ? scheme.onPrimaryContainer : null,
+        ),
+        icon: const Icon(Icons.speed, size: 20),
+        onPressed: controller.toggleConstantDelay,
+      ),
+    ];
   }
 }

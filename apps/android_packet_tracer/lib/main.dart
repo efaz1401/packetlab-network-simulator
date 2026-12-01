@@ -210,6 +210,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen>
       ..clearSnackBars()
       ..showSnackBar(
         SnackBar(
+          behavior: SnackBarBehavior.floating,
           content: Text('Deleted ${dev.displayName}'),
           action: SnackBarAction(
             label: 'Undo',
@@ -471,7 +472,12 @@ class _WorkspaceScreenState extends State<WorkspaceScreen>
     if (!mounted) return;
     ScaffoldMessenger.of(context)
       ..clearSnackBars()
-      ..showSnackBar(SnackBar(content: Text(msg)));
+      ..showSnackBar(
+        SnackBar(
+          behavior: SnackBarBehavior.floating,
+          content: Text(msg),
+        ),
+      );
   }
 
   @override
@@ -480,6 +486,8 @@ class _WorkspaceScreenState extends State<WorkspaceScreen>
       listenable: _controller,
       builder: (context, _) {
         final warning = _controller.overloadWarning;
+        final isLandscape =
+            MediaQuery.orientationOf(context) == Orientation.landscape;
         return PopScope(
           canPop: !_controller.isDirty,
           onPopInvokedWithResult: (didPop, _) {
@@ -487,6 +495,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen>
           },
           child: Scaffold(
           appBar: AppBar(
+            toolbarHeight: isLandscape ? 44 : null,
             title: Text(
               _controller.labTitle ?? 'Android Packet Tracer Beta',
               overflow: TextOverflow.ellipsis,
@@ -645,17 +654,19 @@ class _WorkspaceScreenState extends State<WorkspaceScreen>
                   ),
                 ),
               ),
-              SimulationBar(
-                controller: _controller,
-                onOpenEvents: _openEventList,
-              ),
             ],
           ),
-          floatingActionButton: FloatingActionButton.extended(
-            onPressed: _openComponentDrawer,
-            icon: const Icon(Icons.add),
-            label: const Text('Devices'),
+          bottomNavigationBar: SimulationBar(
+            controller: _controller,
+            onOpenEvents: _openEventList,
           ),
+          floatingActionButton: _controller.selectedDeviceId != null
+              ? null
+              : FloatingActionButton.extended(
+                  onPressed: _openComponentDrawer,
+                  icon: const Icon(Icons.add),
+                  label: const Text('Devices'),
+                ),
         ),
         );
       },

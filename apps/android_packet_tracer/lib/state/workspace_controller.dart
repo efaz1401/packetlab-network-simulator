@@ -75,9 +75,15 @@ class WorkspaceController extends ChangeNotifier {
   bool get canUndoDelete => _undoStack.isNotEmpty;
   bool get isAutoPlaying => _isAutoPlaying;
   double get playbackSpeed => _playbackSpeed;
+  bool get constantDelay => engine.constantDelay;
   List<ActiveEnvelope> get activeEnvelopes => _activeEnvelopes;
   int get envelopeGeneration => _envelopeGeneration;
   int get paintRevision => _paintRevision;
+
+  void toggleConstantDelay() {
+    engine.constantDelay = !engine.constantDelay;
+    notifyListeners();
+  }
 
   @override
   void notifyListeners() {
@@ -546,10 +552,12 @@ class WorkspaceController extends ChangeNotifier {
         if (parsed > _noteCounter) _noteCounter = parsed;
       }
     }
+    final prevConstantDelay = engine.constantDelay;
     engine.dispose();
     topology = nextTopology;
     topology.recomputeLinkStates();
-    engine = SimulationEngine(topology, seed: seed);
+    engine = SimulationEngine(topology, seed: seed)
+      ..constantDelay = prevConstantDelay;
     clockMsNotifier.value = engine.clockMs;
     isDirty = false;
     notifyListeners();
