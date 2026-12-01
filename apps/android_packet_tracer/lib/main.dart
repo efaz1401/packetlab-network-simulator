@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -6,6 +7,7 @@ import 'package:sim_core/sim_core.dart';
 
 import 'canvas/topology_canvas.dart';
 import 'desktop/pc_desktop_sheet.dart';
+import 'labs/starter_labs_sheet.dart';
 import 'sheets/cable_inspect_sheet.dart';
 import 'sheets/component_drawer_sheet.dart';
 import 'sheets/device_config_sheet.dart';
@@ -68,6 +70,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen>
   late final bool _ownsController;
   LabStorageService? _storage;
   Timer? _autosaveTimer;
+  bool _instructionsExpanded = false;
 
   @override
   void initState() {
@@ -379,8 +382,35 @@ class _WorkspaceScreenState extends State<WorkspaceScreen>
     }
   }
 
+  Future<void> _openStarterLabs() async {
+    final assetPath = await showModalBottomSheet<String>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (ctx) => StarterLabsSheet(
+        onSelectAsset: (path) => Navigator.of(ctx).pop(path),
+      ),
+    );
+    if (assetPath == null || !mounted) return;
+    try {
+      final raw = await rootBundle.loadString(assetPath);
+      final loader = _storage ?? LabStorageService(Directory.systemTemp);
+      final err = loader.loadFromJsonString(_controller, raw);
+      if (err != null) {
+        _showMessage(err);
+      } else {
+        setState(() => _instructionsExpanded = true);
+        _showMessage('Loaded ${_controller.labTitle ?? 'Starter Lab'}');
+      }
+    } catch (e) {
+      _showMessage('Failed to load starter lab: $e');
+    }
+  }
+
   Future<void> _handleMenuAction(String action) async {
     switch (action) {
+      case 'starter_labs':
+        await _openStarterLabs();
       case 'new':
         _controller.replaceTopology(Topology());
         await _storage?.clearAutosave();
@@ -487,6 +517,11 @@ class _WorkspaceScreenState extends State<WorkspaceScreen>
               PopupMenuButton<String>(
                 onSelected: _handleMenuAction,
                 itemBuilder: (_) => const [
+                  PopupMenuItem(
+                    value: 'starter_labs',
+                    child: Text('Starter Labs'),
+                  ),
+                  PopupMenuDivider(),
                   PopupMenuItem(value: 'new', child: Text('New Lab')),
                   PopupMenuItem(value: 'open', child: Text('Open .apt.json')),
                   PopupMenuItem(value: 'save', child: Text('Save .apt.json')),
@@ -497,6 +532,76 @@ class _WorkspaceScreenState extends State<WorkspaceScreen>
           ),
           body: Column(
             children: [
+              if (_controller.labInstructions != null &&
+                  _controller.labInstructions!.isNotEmpty)
+                Material(
+                  color: Theme.of(context).colorScheme.secondaryContainer,
+                  child: InkWell(
+                    onTap: () => setState(
+                      () => _instructionsExpanded = !_instructionsExpanded,
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 6,
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Icon(
+                                Icons.menu_book_outlined,
+                                size: 16,
+                                color: Theme.of(context)
+                                    .colorScheme
+                                    .onSecondaryContainer,
+                              ),
+                              const SizedBox(width: 6),
+                              Expanded(
+                                child: Text(
+                                  'Lab Instructions',
+                                  style: Theme.of(context)
+                                      .textTheme
+                                      .labelLarge
+                                      ?.copyWith(
+                                        color: Theme.of(context)
+                                            .colorScheme
+                                            .onSecondaryContainer,
+                                      ),
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                              Icon(
+                                _instructionsExpanded
+                                    ? Icons.expand_less
+                                    : Icons.expand_more,
+                                size: 18,
+                                color: Theme.of(context)
+                                    .colorScheme
+                                    .onSecondaryContainer,
+                              ),
+                            ],
+                          ),
+                          if (_instructionsExpanded) ...[
+                            const SizedBox(height: 4),
+                            Text(
+                              _controller.labInstructions!,
+                              style: Theme.of(context)
+                                  .textTheme
+                                  .bodySmall
+                                  ?.copyWith(
+                                    color: Theme.of(context)
+                                        .colorScheme
+                                        .onSecondaryContainer,
+                                  ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
               if (warning != null)
                 MaterialBanner(
                   backgroundColor: Theme.of(context).colorScheme.errorContainer,

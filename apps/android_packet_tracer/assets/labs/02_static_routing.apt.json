@@ -1,0 +1,375 @@
+{
+  "format": "android-packet-tracer",
+  "schemaVersion": 1,
+  "title": "02 — Static Routing over Serial WAN",
+  "instructions": "1. Open R0 CLI and run \"show ip route\" to inspect connected (C) and static (S) routes.\n2. Open PC0 Desktop -> Command Prompt and run \"ping 10.0.2.10\" or \"tracert 10.0.2.10\".\n3. Try Simulation Mode to watch HDLC encapsulation on the Serial link (no ARP needed!).",
+  "devices": [
+    {
+      "id": "pc0",
+      "vendorId": "cisco",
+      "modelId": "generic_pc",
+      "displayName": "PC0",
+      "x": 50.0,
+      "y": 210.0,
+      "poweredOn": true,
+      "config": {
+        "hostname": "PC0",
+        "domainLookup": true,
+        "passwordEncryption": false,
+        "interfaces": {
+          "FastEthernet0": {
+            "name": "FastEthernet0",
+            "adminUp": true,
+            "ip": "10.0.1.10",
+            "mask": "255.255.255.0",
+            "mode": "access"
+          }
+        },
+        "staticRoutes": [],
+        "ipRouting": false,
+        "host": {
+          "dhcp": false,
+          "gateway": "10.0.1.1"
+        },
+        "lines": {
+          "con 0": {
+            "login": false
+          },
+          "vty 0 4": {
+            "login": false
+          }
+        },
+        "vlans": {
+          "1": "default"
+        },
+        "stpPriority": 32768,
+        "dhcpExcluded": [],
+        "dhcpPools": []
+      }
+    },
+    {
+      "id": "r0",
+      "vendorId": "cisco",
+      "modelId": "cisco_1941",
+      "displayName": "R0",
+      "x": 200.0,
+      "y": 140.0,
+      "poweredOn": true,
+      "config": {
+        "hostname": "R0",
+        "domainLookup": true,
+        "passwordEncryption": false,
+        "interfaces": {
+          "GigabitEthernet0/0": {
+            "name": "GigabitEthernet0/0",
+            "adminUp": true,
+            "ip": "10.0.1.1",
+            "mask": "255.255.255.0",
+            "mode": "access"
+          },
+          "GigabitEthernet0/1": {
+            "name": "GigabitEthernet0/1",
+            "adminUp": false,
+            "mode": "access"
+          },
+          "Serial0/0/0": {
+            "name": "Serial0/0/0",
+            "adminUp": true,
+            "ip": "10.0.12.1",
+            "mask": "255.255.255.252",
+            "clockRate": 64000,
+            "mode": "access"
+          },
+          "Serial0/0/1": {
+            "name": "Serial0/0/1",
+            "adminUp": false,
+            "mode": "access"
+          }
+        },
+        "staticRoutes": [
+          {
+            "network": "10.0.2.0",
+            "mask": "255.255.255.0",
+            "nextHop": "10.0.12.2",
+            "ad": 1
+          }
+        ],
+        "ipRouting": true,
+        "lines": {
+          "con 0": {
+            "login": false
+          },
+          "vty 0 4": {
+            "login": false
+          }
+        },
+        "vlans": {
+          "1": "default"
+        },
+        "stpPriority": 32768,
+        "dhcpExcluded": [],
+        "dhcpPools": []
+      },
+      "startupConfig": {
+        "hostname": "R0",
+        "domainLookup": true,
+        "passwordEncryption": false,
+        "interfaces": {
+          "GigabitEthernet0/0": {
+            "name": "GigabitEthernet0/0",
+            "adminUp": true,
+            "ip": "10.0.1.1",
+            "mask": "255.255.255.0",
+            "mode": "access"
+          },
+          "GigabitEthernet0/1": {
+            "name": "GigabitEthernet0/1",
+            "adminUp": false,
+            "mode": "access"
+          },
+          "Serial0/0/0": {
+            "name": "Serial0/0/0",
+            "adminUp": true,
+            "ip": "10.0.12.1",
+            "mask": "255.255.255.252",
+            "clockRate": 64000,
+            "mode": "access"
+          },
+          "Serial0/0/1": {
+            "name": "Serial0/0/1",
+            "adminUp": false,
+            "mode": "access"
+          }
+        },
+        "staticRoutes": [
+          {
+            "network": "10.0.2.0",
+            "mask": "255.255.255.0",
+            "nextHop": "10.0.12.2",
+            "ad": 1
+          }
+        ],
+        "ipRouting": true,
+        "lines": {
+          "con 0": {
+            "login": false
+          },
+          "vty 0 4": {
+            "login": false
+          }
+        },
+        "vlans": {
+          "1": "default"
+        },
+        "stpPriority": 32768,
+        "dhcpExcluded": [],
+        "dhcpPools": []
+      }
+    },
+    {
+      "id": "r1",
+      "vendorId": "cisco",
+      "modelId": "cisco_1941",
+      "displayName": "R1",
+      "x": 380.0,
+      "y": 140.0,
+      "poweredOn": true,
+      "config": {
+        "hostname": "R1",
+        "domainLookup": true,
+        "passwordEncryption": false,
+        "interfaces": {
+          "GigabitEthernet0/0": {
+            "name": "GigabitEthernet0/0",
+            "adminUp": true,
+            "ip": "10.0.2.1",
+            "mask": "255.255.255.0",
+            "mode": "access"
+          },
+          "GigabitEthernet0/1": {
+            "name": "GigabitEthernet0/1",
+            "adminUp": false,
+            "mode": "access"
+          },
+          "Serial0/0/0": {
+            "name": "Serial0/0/0",
+            "adminUp": true,
+            "ip": "10.0.12.2",
+            "mask": "255.255.255.252",
+            "mode": "access"
+          },
+          "Serial0/0/1": {
+            "name": "Serial0/0/1",
+            "adminUp": false,
+            "mode": "access"
+          }
+        },
+        "staticRoutes": [
+          {
+            "network": "10.0.1.0",
+            "mask": "255.255.255.0",
+            "nextHop": "10.0.12.1",
+            "ad": 1
+          }
+        ],
+        "ipRouting": true,
+        "lines": {
+          "con 0": {
+            "login": false
+          },
+          "vty 0 4": {
+            "login": false
+          }
+        },
+        "vlans": {
+          "1": "default"
+        },
+        "stpPriority": 32768,
+        "dhcpExcluded": [],
+        "dhcpPools": []
+      },
+      "startupConfig": {
+        "hostname": "R1",
+        "domainLookup": true,
+        "passwordEncryption": false,
+        "interfaces": {
+          "GigabitEthernet0/0": {
+            "name": "GigabitEthernet0/0",
+            "adminUp": true,
+            "ip": "10.0.2.1",
+            "mask": "255.255.255.0",
+            "mode": "access"
+          },
+          "GigabitEthernet0/1": {
+            "name": "GigabitEthernet0/1",
+            "adminUp": false,
+            "mode": "access"
+          },
+          "Serial0/0/0": {
+            "name": "Serial0/0/0",
+            "adminUp": true,
+            "ip": "10.0.12.2",
+            "mask": "255.255.255.252",
+            "mode": "access"
+          },
+          "Serial0/0/1": {
+            "name": "Serial0/0/1",
+            "adminUp": false,
+            "mode": "access"
+          }
+        },
+        "staticRoutes": [
+          {
+            "network": "10.0.1.0",
+            "mask": "255.255.255.0",
+            "nextHop": "10.0.12.1",
+            "ad": 1
+          }
+        ],
+        "ipRouting": true,
+        "lines": {
+          "con 0": {
+            "login": false
+          },
+          "vty 0 4": {
+            "login": false
+          }
+        },
+        "vlans": {
+          "1": "default"
+        },
+        "stpPriority": 32768,
+        "dhcpExcluded": [],
+        "dhcpPools": []
+      }
+    },
+    {
+      "id": "pc1",
+      "vendorId": "cisco",
+      "modelId": "generic_pc",
+      "displayName": "PC1",
+      "x": 520.0,
+      "y": 210.0,
+      "poweredOn": true,
+      "config": {
+        "hostname": "PC1",
+        "domainLookup": true,
+        "passwordEncryption": false,
+        "interfaces": {
+          "FastEthernet0": {
+            "name": "FastEthernet0",
+            "adminUp": true,
+            "ip": "10.0.2.10",
+            "mask": "255.255.255.0",
+            "mode": "access"
+          }
+        },
+        "staticRoutes": [],
+        "ipRouting": false,
+        "host": {
+          "dhcp": false,
+          "gateway": "10.0.2.1"
+        },
+        "lines": {
+          "con 0": {
+            "login": false
+          },
+          "vty 0 4": {
+            "login": false
+          }
+        },
+        "vlans": {
+          "1": "default"
+        },
+        "stpPriority": 32768,
+        "dhcpExcluded": [],
+        "dhcpPools": []
+      }
+    }
+  ],
+  "links": [
+    {
+      "id": "lnk_1",
+      "cable": "copperCross",
+      "a": "pc0:FastEthernet0",
+      "b": "r0:GigabitEthernet0/0"
+    },
+    {
+      "id": "lnk_2",
+      "cable": "serialDce",
+      "a": "r0:Serial0/0/0",
+      "b": "r1:Serial0/0/0",
+      "dce": "r0:Serial0/0/0"
+    },
+    {
+      "id": "lnk_3",
+      "cable": "copperCross",
+      "a": "r1:GigabitEthernet0/0",
+      "b": "pc1:FastEthernet0"
+    }
+  ],
+  "notes": [
+    {
+      "id": "note_1",
+      "x": 40.0,
+      "y": 40.0,
+      "text": "LAN A: 10.0.1.0/24",
+      "colorHex": "#FFF59D"
+    },
+    {
+      "id": "note_2",
+      "x": 230.0,
+      "y": 40.0,
+      "text": "Serial WAN: 10.0.12.0/30 (DCE on R0)",
+      "colorHex": "#FFF59D"
+    },
+    {
+      "id": "note_3",
+      "x": 450.0,
+      "y": 40.0,
+      "text": "LAN B: 10.0.2.0/24",
+      "colorHex": "#FFF59D"
+    }
+  ],
+  "scenarios": []
+}

@@ -1,0 +1,546 @@
+{
+  "format": "android-packet-tracer",
+  "schemaVersion": 1,
+  "title": "03 — Router-on-a-Stick Inter-VLAN Routing",
+  "instructions": "1. Tap SW0 -> CLI and run \"show vlan brief\" and \"show interfaces trunk\".\n2. Press +30s for STP convergence, then ping 10.0.20.10 from PC-Sales (VLAN 10).\n3. In Simulation Mode, inspect the 802.1Q VLAN tag changing from 10 to 20 at R0.",
+  "devices": [
+    {
+      "id": "r0",
+      "vendorId": "cisco",
+      "modelId": "cisco_1941",
+      "displayName": "R0",
+      "x": 260.0,
+      "y": 60.0,
+      "poweredOn": true,
+      "config": {
+        "hostname": "R0",
+        "domainLookup": true,
+        "passwordEncryption": false,
+        "interfaces": {
+          "GigabitEthernet0/0": {
+            "name": "GigabitEthernet0/0",
+            "adminUp": true,
+            "mode": "access"
+          },
+          "GigabitEthernet0/1": {
+            "name": "GigabitEthernet0/1",
+            "adminUp": false,
+            "mode": "access"
+          },
+          "Serial0/0/0": {
+            "name": "Serial0/0/0",
+            "adminUp": false,
+            "mode": "access"
+          },
+          "Serial0/0/1": {
+            "name": "Serial0/0/1",
+            "adminUp": false,
+            "mode": "access"
+          },
+          "GigabitEthernet0/0.10": {
+            "name": "GigabitEthernet0/0.10",
+            "adminUp": true,
+            "ip": "10.0.10.1",
+            "mask": "255.255.255.0",
+            "dot1qVlan": 10
+          },
+          "GigabitEthernet0/0.20": {
+            "name": "GigabitEthernet0/0.20",
+            "adminUp": true,
+            "ip": "10.0.20.1",
+            "mask": "255.255.255.0",
+            "dot1qVlan": 20
+          }
+        },
+        "staticRoutes": [],
+        "ipRouting": true,
+        "lines": {
+          "con 0": {
+            "login": false
+          },
+          "vty 0 4": {
+            "login": false
+          }
+        },
+        "vlans": {
+          "1": "default"
+        },
+        "stpPriority": 32768,
+        "dhcpExcluded": [],
+        "dhcpPools": []
+      },
+      "startupConfig": {
+        "hostname": "R0",
+        "domainLookup": true,
+        "passwordEncryption": false,
+        "interfaces": {
+          "GigabitEthernet0/0": {
+            "name": "GigabitEthernet0/0",
+            "adminUp": true,
+            "mode": "access"
+          },
+          "GigabitEthernet0/1": {
+            "name": "GigabitEthernet0/1",
+            "adminUp": false,
+            "mode": "access"
+          },
+          "Serial0/0/0": {
+            "name": "Serial0/0/0",
+            "adminUp": false,
+            "mode": "access"
+          },
+          "Serial0/0/1": {
+            "name": "Serial0/0/1",
+            "adminUp": false,
+            "mode": "access"
+          },
+          "GigabitEthernet0/0.10": {
+            "name": "GigabitEthernet0/0.10",
+            "adminUp": true,
+            "ip": "10.0.10.1",
+            "mask": "255.255.255.0",
+            "dot1qVlan": 10
+          },
+          "GigabitEthernet0/0.20": {
+            "name": "GigabitEthernet0/0.20",
+            "adminUp": true,
+            "ip": "10.0.20.1",
+            "mask": "255.255.255.0",
+            "dot1qVlan": 20
+          }
+        },
+        "staticRoutes": [],
+        "ipRouting": true,
+        "lines": {
+          "con 0": {
+            "login": false
+          },
+          "vty 0 4": {
+            "login": false
+          }
+        },
+        "vlans": {
+          "1": "default"
+        },
+        "stpPriority": 32768,
+        "dhcpExcluded": [],
+        "dhcpPools": []
+      }
+    },
+    {
+      "id": "sw0",
+      "vendorId": "cisco",
+      "modelId": "cisco_2960",
+      "displayName": "SW0",
+      "x": 260.0,
+      "y": 200.0,
+      "poweredOn": true,
+      "config": {
+        "hostname": "SW0",
+        "domainLookup": true,
+        "passwordEncryption": false,
+        "interfaces": {
+          "FastEthernet0/1": {
+            "name": "FastEthernet0/1",
+            "adminUp": true,
+            "mode": "access",
+            "accessVlan": 10
+          },
+          "FastEthernet0/2": {
+            "name": "FastEthernet0/2",
+            "adminUp": true,
+            "mode": "access",
+            "accessVlan": 20
+          },
+          "FastEthernet0/3": {
+            "name": "FastEthernet0/3",
+            "adminUp": true
+          },
+          "FastEthernet0/4": {
+            "name": "FastEthernet0/4",
+            "adminUp": true
+          },
+          "FastEthernet0/5": {
+            "name": "FastEthernet0/5",
+            "adminUp": true
+          },
+          "FastEthernet0/6": {
+            "name": "FastEthernet0/6",
+            "adminUp": true
+          },
+          "FastEthernet0/7": {
+            "name": "FastEthernet0/7",
+            "adminUp": true
+          },
+          "FastEthernet0/8": {
+            "name": "FastEthernet0/8",
+            "adminUp": true
+          },
+          "FastEthernet0/9": {
+            "name": "FastEthernet0/9",
+            "adminUp": true
+          },
+          "FastEthernet0/10": {
+            "name": "FastEthernet0/10",
+            "adminUp": true
+          },
+          "FastEthernet0/11": {
+            "name": "FastEthernet0/11",
+            "adminUp": true
+          },
+          "FastEthernet0/12": {
+            "name": "FastEthernet0/12",
+            "adminUp": true
+          },
+          "FastEthernet0/13": {
+            "name": "FastEthernet0/13",
+            "adminUp": true
+          },
+          "FastEthernet0/14": {
+            "name": "FastEthernet0/14",
+            "adminUp": true
+          },
+          "FastEthernet0/15": {
+            "name": "FastEthernet0/15",
+            "adminUp": true
+          },
+          "FastEthernet0/16": {
+            "name": "FastEthernet0/16",
+            "adminUp": true
+          },
+          "FastEthernet0/17": {
+            "name": "FastEthernet0/17",
+            "adminUp": true
+          },
+          "FastEthernet0/18": {
+            "name": "FastEthernet0/18",
+            "adminUp": true
+          },
+          "FastEthernet0/19": {
+            "name": "FastEthernet0/19",
+            "adminUp": true
+          },
+          "FastEthernet0/20": {
+            "name": "FastEthernet0/20",
+            "adminUp": true
+          },
+          "FastEthernet0/21": {
+            "name": "FastEthernet0/21",
+            "adminUp": true
+          },
+          "FastEthernet0/22": {
+            "name": "FastEthernet0/22",
+            "adminUp": true
+          },
+          "FastEthernet0/23": {
+            "name": "FastEthernet0/23",
+            "adminUp": true
+          },
+          "FastEthernet0/24": {
+            "name": "FastEthernet0/24",
+            "adminUp": true
+          },
+          "GigabitEthernet0/1": {
+            "name": "GigabitEthernet0/1",
+            "adminUp": true,
+            "mode": "trunk"
+          },
+          "GigabitEthernet0/2": {
+            "name": "GigabitEthernet0/2",
+            "adminUp": true
+          },
+          "Vlan1": {
+            "name": "Vlan1",
+            "adminUp": false
+          }
+        },
+        "staticRoutes": [],
+        "ipRouting": false,
+        "lines": {
+          "con 0": {
+            "login": false
+          },
+          "vty 0 4": {
+            "login": false
+          }
+        },
+        "vlans": {
+          "1": "default",
+          "10": "SALES",
+          "20": "ENG"
+        },
+        "stpPriority": 32768,
+        "dhcpExcluded": [],
+        "dhcpPools": []
+      },
+      "startupConfig": {
+        "hostname": "SW0",
+        "domainLookup": true,
+        "passwordEncryption": false,
+        "interfaces": {
+          "FastEthernet0/1": {
+            "name": "FastEthernet0/1",
+            "adminUp": true,
+            "mode": "access",
+            "accessVlan": 10
+          },
+          "FastEthernet0/2": {
+            "name": "FastEthernet0/2",
+            "adminUp": true,
+            "mode": "access",
+            "accessVlan": 20
+          },
+          "FastEthernet0/3": {
+            "name": "FastEthernet0/3",
+            "adminUp": true
+          },
+          "FastEthernet0/4": {
+            "name": "FastEthernet0/4",
+            "adminUp": true
+          },
+          "FastEthernet0/5": {
+            "name": "FastEthernet0/5",
+            "adminUp": true
+          },
+          "FastEthernet0/6": {
+            "name": "FastEthernet0/6",
+            "adminUp": true
+          },
+          "FastEthernet0/7": {
+            "name": "FastEthernet0/7",
+            "adminUp": true
+          },
+          "FastEthernet0/8": {
+            "name": "FastEthernet0/8",
+            "adminUp": true
+          },
+          "FastEthernet0/9": {
+            "name": "FastEthernet0/9",
+            "adminUp": true
+          },
+          "FastEthernet0/10": {
+            "name": "FastEthernet0/10",
+            "adminUp": true
+          },
+          "FastEthernet0/11": {
+            "name": "FastEthernet0/11",
+            "adminUp": true
+          },
+          "FastEthernet0/12": {
+            "name": "FastEthernet0/12",
+            "adminUp": true
+          },
+          "FastEthernet0/13": {
+            "name": "FastEthernet0/13",
+            "adminUp": true
+          },
+          "FastEthernet0/14": {
+            "name": "FastEthernet0/14",
+            "adminUp": true
+          },
+          "FastEthernet0/15": {
+            "name": "FastEthernet0/15",
+            "adminUp": true
+          },
+          "FastEthernet0/16": {
+            "name": "FastEthernet0/16",
+            "adminUp": true
+          },
+          "FastEthernet0/17": {
+            "name": "FastEthernet0/17",
+            "adminUp": true
+          },
+          "FastEthernet0/18": {
+            "name": "FastEthernet0/18",
+            "adminUp": true
+          },
+          "FastEthernet0/19": {
+            "name": "FastEthernet0/19",
+            "adminUp": true
+          },
+          "FastEthernet0/20": {
+            "name": "FastEthernet0/20",
+            "adminUp": true
+          },
+          "FastEthernet0/21": {
+            "name": "FastEthernet0/21",
+            "adminUp": true
+          },
+          "FastEthernet0/22": {
+            "name": "FastEthernet0/22",
+            "adminUp": true
+          },
+          "FastEthernet0/23": {
+            "name": "FastEthernet0/23",
+            "adminUp": true
+          },
+          "FastEthernet0/24": {
+            "name": "FastEthernet0/24",
+            "adminUp": true
+          },
+          "GigabitEthernet0/1": {
+            "name": "GigabitEthernet0/1",
+            "adminUp": true,
+            "mode": "trunk"
+          },
+          "GigabitEthernet0/2": {
+            "name": "GigabitEthernet0/2",
+            "adminUp": true
+          },
+          "Vlan1": {
+            "name": "Vlan1",
+            "adminUp": false
+          }
+        },
+        "staticRoutes": [],
+        "ipRouting": false,
+        "lines": {
+          "con 0": {
+            "login": false
+          },
+          "vty 0 4": {
+            "login": false
+          }
+        },
+        "vlans": {
+          "1": "default",
+          "10": "SALES",
+          "20": "ENG"
+        },
+        "stpPriority": 32768,
+        "dhcpExcluded": [],
+        "dhcpPools": []
+      }
+    },
+    {
+      "id": "pc1",
+      "vendorId": "cisco",
+      "modelId": "generic_pc",
+      "displayName": "PC-Sales",
+      "x": 100.0,
+      "y": 330.0,
+      "poweredOn": true,
+      "config": {
+        "hostname": "PC-Sales",
+        "domainLookup": true,
+        "passwordEncryption": false,
+        "interfaces": {
+          "FastEthernet0": {
+            "name": "FastEthernet0",
+            "adminUp": true,
+            "ip": "10.0.10.10",
+            "mask": "255.255.255.0",
+            "mode": "access"
+          }
+        },
+        "staticRoutes": [],
+        "ipRouting": false,
+        "host": {
+          "dhcp": false,
+          "gateway": "10.0.10.1"
+        },
+        "lines": {
+          "con 0": {
+            "login": false
+          },
+          "vty 0 4": {
+            "login": false
+          }
+        },
+        "vlans": {
+          "1": "default"
+        },
+        "stpPriority": 32768,
+        "dhcpExcluded": [],
+        "dhcpPools": []
+      }
+    },
+    {
+      "id": "pc2",
+      "vendorId": "cisco",
+      "modelId": "generic_pc",
+      "displayName": "PC-Eng",
+      "x": 420.0,
+      "y": 330.0,
+      "poweredOn": true,
+      "config": {
+        "hostname": "PC-Eng",
+        "domainLookup": true,
+        "passwordEncryption": false,
+        "interfaces": {
+          "FastEthernet0": {
+            "name": "FastEthernet0",
+            "adminUp": true,
+            "ip": "10.0.20.10",
+            "mask": "255.255.255.0",
+            "mode": "access"
+          }
+        },
+        "staticRoutes": [],
+        "ipRouting": false,
+        "host": {
+          "dhcp": false,
+          "gateway": "10.0.20.1"
+        },
+        "lines": {
+          "con 0": {
+            "login": false
+          },
+          "vty 0 4": {
+            "login": false
+          }
+        },
+        "vlans": {
+          "1": "default"
+        },
+        "stpPriority": 32768,
+        "dhcpExcluded": [],
+        "dhcpPools": []
+      }
+    }
+  ],
+  "links": [
+    {
+      "id": "lnk_1",
+      "cable": "copperStraight",
+      "a": "r0:GigabitEthernet0/0",
+      "b": "sw0:GigabitEthernet0/1"
+    },
+    {
+      "id": "lnk_2",
+      "cable": "copperStraight",
+      "a": "pc1:FastEthernet0",
+      "b": "sw0:FastEthernet0/1"
+    },
+    {
+      "id": "lnk_3",
+      "cable": "copperStraight",
+      "a": "pc2:FastEthernet0",
+      "b": "sw0:FastEthernet0/2"
+    }
+  ],
+  "notes": [
+    {
+      "id": "note_1",
+      "x": 40.0,
+      "y": 220.0,
+      "text": "VLAN 10 (SALES)\n10.0.10.0/24",
+      "colorHex": "#FFF59D"
+    },
+    {
+      "id": "note_2",
+      "x": 390.0,
+      "y": 220.0,
+      "text": "VLAN 20 (ENG)\n10.0.20.0/24",
+      "colorHex": "#FFF59D"
+    },
+    {
+      "id": "note_3",
+      "x": 350.0,
+      "y": 70.0,
+      "text": "802.1Q Trunk\nG0/0.10 & G0/0.20",
+      "colorHex": "#FFF59D"
+    }
+  ],
+  "scenarios": []
+}

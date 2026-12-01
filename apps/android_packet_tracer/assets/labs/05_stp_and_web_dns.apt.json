@@ -1,0 +1,693 @@
+{
+  "format": "android-packet-tracer",
+  "schemaVersion": 1,
+  "title": "05 — Redundant STP Loop + DNS & Web Server",
+  "instructions": "1. Press +30s twice and watch SW1 block one redundant link (amber light) via 802.1D STP.\n2. Inspect SW1 CLI -> \"show spanning-tree\" to verify Root Bridge and Altn BLK port.\n3. Open PC0 -> Desktop -> Web Browser and load \"http://web.lab.local/index.html\".",
+  "devices": [
+    {
+      "id": "pc0",
+      "vendorId": "cisco",
+      "modelId": "generic_pc",
+      "displayName": "PC0",
+      "x": 60.0,
+      "y": 200.0,
+      "poweredOn": true,
+      "config": {
+        "hostname": "PC0",
+        "domainLookup": true,
+        "passwordEncryption": false,
+        "interfaces": {
+          "FastEthernet0": {
+            "name": "FastEthernet0",
+            "adminUp": true,
+            "ip": "192.168.5.10",
+            "mask": "255.255.255.0",
+            "mode": "access"
+          }
+        },
+        "staticRoutes": [],
+        "ipRouting": false,
+        "host": {
+          "dhcp": false,
+          "dns": "192.168.5.5"
+        },
+        "lines": {
+          "con 0": {
+            "login": false
+          },
+          "vty 0 4": {
+            "login": false
+          }
+        },
+        "vlans": {
+          "1": "default"
+        },
+        "stpPriority": 32768,
+        "dhcpExcluded": [],
+        "dhcpPools": []
+      }
+    },
+    {
+      "id": "sw0",
+      "vendorId": "cisco",
+      "modelId": "cisco_2960",
+      "displayName": "SW0-Root",
+      "x": 210.0,
+      "y": 120.0,
+      "poweredOn": true,
+      "config": {
+        "hostname": "SW0-Root",
+        "domainLookup": true,
+        "passwordEncryption": false,
+        "interfaces": {
+          "FastEthernet0/1": {
+            "name": "FastEthernet0/1",
+            "adminUp": true
+          },
+          "FastEthernet0/2": {
+            "name": "FastEthernet0/2",
+            "adminUp": true
+          },
+          "FastEthernet0/3": {
+            "name": "FastEthernet0/3",
+            "adminUp": true
+          },
+          "FastEthernet0/4": {
+            "name": "FastEthernet0/4",
+            "adminUp": true
+          },
+          "FastEthernet0/5": {
+            "name": "FastEthernet0/5",
+            "adminUp": true
+          },
+          "FastEthernet0/6": {
+            "name": "FastEthernet0/6",
+            "adminUp": true
+          },
+          "FastEthernet0/7": {
+            "name": "FastEthernet0/7",
+            "adminUp": true
+          },
+          "FastEthernet0/8": {
+            "name": "FastEthernet0/8",
+            "adminUp": true
+          },
+          "FastEthernet0/9": {
+            "name": "FastEthernet0/9",
+            "adminUp": true
+          },
+          "FastEthernet0/10": {
+            "name": "FastEthernet0/10",
+            "adminUp": true
+          },
+          "FastEthernet0/11": {
+            "name": "FastEthernet0/11",
+            "adminUp": true
+          },
+          "FastEthernet0/12": {
+            "name": "FastEthernet0/12",
+            "adminUp": true
+          },
+          "FastEthernet0/13": {
+            "name": "FastEthernet0/13",
+            "adminUp": true
+          },
+          "FastEthernet0/14": {
+            "name": "FastEthernet0/14",
+            "adminUp": true
+          },
+          "FastEthernet0/15": {
+            "name": "FastEthernet0/15",
+            "adminUp": true
+          },
+          "FastEthernet0/16": {
+            "name": "FastEthernet0/16",
+            "adminUp": true
+          },
+          "FastEthernet0/17": {
+            "name": "FastEthernet0/17",
+            "adminUp": true
+          },
+          "FastEthernet0/18": {
+            "name": "FastEthernet0/18",
+            "adminUp": true
+          },
+          "FastEthernet0/19": {
+            "name": "FastEthernet0/19",
+            "adminUp": true
+          },
+          "FastEthernet0/20": {
+            "name": "FastEthernet0/20",
+            "adminUp": true
+          },
+          "FastEthernet0/21": {
+            "name": "FastEthernet0/21",
+            "adminUp": true
+          },
+          "FastEthernet0/22": {
+            "name": "FastEthernet0/22",
+            "adminUp": true
+          },
+          "FastEthernet0/23": {
+            "name": "FastEthernet0/23",
+            "adminUp": true
+          },
+          "FastEthernet0/24": {
+            "name": "FastEthernet0/24",
+            "adminUp": true
+          },
+          "GigabitEthernet0/1": {
+            "name": "GigabitEthernet0/1",
+            "adminUp": true
+          },
+          "GigabitEthernet0/2": {
+            "name": "GigabitEthernet0/2",
+            "adminUp": true
+          },
+          "Vlan1": {
+            "name": "Vlan1",
+            "adminUp": false
+          }
+        },
+        "staticRoutes": [],
+        "ipRouting": false,
+        "lines": {
+          "con 0": {
+            "login": false
+          },
+          "vty 0 4": {
+            "login": false
+          }
+        },
+        "vlans": {
+          "1": "default"
+        },
+        "stpPriority": 4096,
+        "dhcpExcluded": [],
+        "dhcpPools": []
+      },
+      "startupConfig": {
+        "hostname": "SW0-Root",
+        "domainLookup": true,
+        "passwordEncryption": false,
+        "interfaces": {
+          "FastEthernet0/1": {
+            "name": "FastEthernet0/1",
+            "adminUp": true
+          },
+          "FastEthernet0/2": {
+            "name": "FastEthernet0/2",
+            "adminUp": true
+          },
+          "FastEthernet0/3": {
+            "name": "FastEthernet0/3",
+            "adminUp": true
+          },
+          "FastEthernet0/4": {
+            "name": "FastEthernet0/4",
+            "adminUp": true
+          },
+          "FastEthernet0/5": {
+            "name": "FastEthernet0/5",
+            "adminUp": true
+          },
+          "FastEthernet0/6": {
+            "name": "FastEthernet0/6",
+            "adminUp": true
+          },
+          "FastEthernet0/7": {
+            "name": "FastEthernet0/7",
+            "adminUp": true
+          },
+          "FastEthernet0/8": {
+            "name": "FastEthernet0/8",
+            "adminUp": true
+          },
+          "FastEthernet0/9": {
+            "name": "FastEthernet0/9",
+            "adminUp": true
+          },
+          "FastEthernet0/10": {
+            "name": "FastEthernet0/10",
+            "adminUp": true
+          },
+          "FastEthernet0/11": {
+            "name": "FastEthernet0/11",
+            "adminUp": true
+          },
+          "FastEthernet0/12": {
+            "name": "FastEthernet0/12",
+            "adminUp": true
+          },
+          "FastEthernet0/13": {
+            "name": "FastEthernet0/13",
+            "adminUp": true
+          },
+          "FastEthernet0/14": {
+            "name": "FastEthernet0/14",
+            "adminUp": true
+          },
+          "FastEthernet0/15": {
+            "name": "FastEthernet0/15",
+            "adminUp": true
+          },
+          "FastEthernet0/16": {
+            "name": "FastEthernet0/16",
+            "adminUp": true
+          },
+          "FastEthernet0/17": {
+            "name": "FastEthernet0/17",
+            "adminUp": true
+          },
+          "FastEthernet0/18": {
+            "name": "FastEthernet0/18",
+            "adminUp": true
+          },
+          "FastEthernet0/19": {
+            "name": "FastEthernet0/19",
+            "adminUp": true
+          },
+          "FastEthernet0/20": {
+            "name": "FastEthernet0/20",
+            "adminUp": true
+          },
+          "FastEthernet0/21": {
+            "name": "FastEthernet0/21",
+            "adminUp": true
+          },
+          "FastEthernet0/22": {
+            "name": "FastEthernet0/22",
+            "adminUp": true
+          },
+          "FastEthernet0/23": {
+            "name": "FastEthernet0/23",
+            "adminUp": true
+          },
+          "FastEthernet0/24": {
+            "name": "FastEthernet0/24",
+            "adminUp": true
+          },
+          "GigabitEthernet0/1": {
+            "name": "GigabitEthernet0/1",
+            "adminUp": true
+          },
+          "GigabitEthernet0/2": {
+            "name": "GigabitEthernet0/2",
+            "adminUp": true
+          },
+          "Vlan1": {
+            "name": "Vlan1",
+            "adminUp": false
+          }
+        },
+        "staticRoutes": [],
+        "ipRouting": false,
+        "lines": {
+          "con 0": {
+            "login": false
+          },
+          "vty 0 4": {
+            "login": false
+          }
+        },
+        "vlans": {
+          "1": "default"
+        },
+        "stpPriority": 4096,
+        "dhcpExcluded": [],
+        "dhcpPools": []
+      }
+    },
+    {
+      "id": "sw1",
+      "vendorId": "cisco",
+      "modelId": "cisco_2960",
+      "displayName": "SW1",
+      "x": 370.0,
+      "y": 120.0,
+      "poweredOn": true,
+      "config": {
+        "hostname": "SW1",
+        "domainLookup": true,
+        "passwordEncryption": false,
+        "interfaces": {
+          "FastEthernet0/1": {
+            "name": "FastEthernet0/1",
+            "adminUp": true
+          },
+          "FastEthernet0/2": {
+            "name": "FastEthernet0/2",
+            "adminUp": true
+          },
+          "FastEthernet0/3": {
+            "name": "FastEthernet0/3",
+            "adminUp": true
+          },
+          "FastEthernet0/4": {
+            "name": "FastEthernet0/4",
+            "adminUp": true
+          },
+          "FastEthernet0/5": {
+            "name": "FastEthernet0/5",
+            "adminUp": true
+          },
+          "FastEthernet0/6": {
+            "name": "FastEthernet0/6",
+            "adminUp": true
+          },
+          "FastEthernet0/7": {
+            "name": "FastEthernet0/7",
+            "adminUp": true
+          },
+          "FastEthernet0/8": {
+            "name": "FastEthernet0/8",
+            "adminUp": true
+          },
+          "FastEthernet0/9": {
+            "name": "FastEthernet0/9",
+            "adminUp": true
+          },
+          "FastEthernet0/10": {
+            "name": "FastEthernet0/10",
+            "adminUp": true
+          },
+          "FastEthernet0/11": {
+            "name": "FastEthernet0/11",
+            "adminUp": true
+          },
+          "FastEthernet0/12": {
+            "name": "FastEthernet0/12",
+            "adminUp": true
+          },
+          "FastEthernet0/13": {
+            "name": "FastEthernet0/13",
+            "adminUp": true
+          },
+          "FastEthernet0/14": {
+            "name": "FastEthernet0/14",
+            "adminUp": true
+          },
+          "FastEthernet0/15": {
+            "name": "FastEthernet0/15",
+            "adminUp": true
+          },
+          "FastEthernet0/16": {
+            "name": "FastEthernet0/16",
+            "adminUp": true
+          },
+          "FastEthernet0/17": {
+            "name": "FastEthernet0/17",
+            "adminUp": true
+          },
+          "FastEthernet0/18": {
+            "name": "FastEthernet0/18",
+            "adminUp": true
+          },
+          "FastEthernet0/19": {
+            "name": "FastEthernet0/19",
+            "adminUp": true
+          },
+          "FastEthernet0/20": {
+            "name": "FastEthernet0/20",
+            "adminUp": true
+          },
+          "FastEthernet0/21": {
+            "name": "FastEthernet0/21",
+            "adminUp": true
+          },
+          "FastEthernet0/22": {
+            "name": "FastEthernet0/22",
+            "adminUp": true
+          },
+          "FastEthernet0/23": {
+            "name": "FastEthernet0/23",
+            "adminUp": true
+          },
+          "FastEthernet0/24": {
+            "name": "FastEthernet0/24",
+            "adminUp": true
+          },
+          "GigabitEthernet0/1": {
+            "name": "GigabitEthernet0/1",
+            "adminUp": true
+          },
+          "GigabitEthernet0/2": {
+            "name": "GigabitEthernet0/2",
+            "adminUp": true
+          },
+          "Vlan1": {
+            "name": "Vlan1",
+            "adminUp": false
+          }
+        },
+        "staticRoutes": [],
+        "ipRouting": false,
+        "lines": {
+          "con 0": {
+            "login": false
+          },
+          "vty 0 4": {
+            "login": false
+          }
+        },
+        "vlans": {
+          "1": "default"
+        },
+        "stpPriority": 32768,
+        "dhcpExcluded": [],
+        "dhcpPools": []
+      },
+      "startupConfig": {
+        "hostname": "SW1",
+        "domainLookup": true,
+        "passwordEncryption": false,
+        "interfaces": {
+          "FastEthernet0/1": {
+            "name": "FastEthernet0/1",
+            "adminUp": true
+          },
+          "FastEthernet0/2": {
+            "name": "FastEthernet0/2",
+            "adminUp": true
+          },
+          "FastEthernet0/3": {
+            "name": "FastEthernet0/3",
+            "adminUp": true
+          },
+          "FastEthernet0/4": {
+            "name": "FastEthernet0/4",
+            "adminUp": true
+          },
+          "FastEthernet0/5": {
+            "name": "FastEthernet0/5",
+            "adminUp": true
+          },
+          "FastEthernet0/6": {
+            "name": "FastEthernet0/6",
+            "adminUp": true
+          },
+          "FastEthernet0/7": {
+            "name": "FastEthernet0/7",
+            "adminUp": true
+          },
+          "FastEthernet0/8": {
+            "name": "FastEthernet0/8",
+            "adminUp": true
+          },
+          "FastEthernet0/9": {
+            "name": "FastEthernet0/9",
+            "adminUp": true
+          },
+          "FastEthernet0/10": {
+            "name": "FastEthernet0/10",
+            "adminUp": true
+          },
+          "FastEthernet0/11": {
+            "name": "FastEthernet0/11",
+            "adminUp": true
+          },
+          "FastEthernet0/12": {
+            "name": "FastEthernet0/12",
+            "adminUp": true
+          },
+          "FastEthernet0/13": {
+            "name": "FastEthernet0/13",
+            "adminUp": true
+          },
+          "FastEthernet0/14": {
+            "name": "FastEthernet0/14",
+            "adminUp": true
+          },
+          "FastEthernet0/15": {
+            "name": "FastEthernet0/15",
+            "adminUp": true
+          },
+          "FastEthernet0/16": {
+            "name": "FastEthernet0/16",
+            "adminUp": true
+          },
+          "FastEthernet0/17": {
+            "name": "FastEthernet0/17",
+            "adminUp": true
+          },
+          "FastEthernet0/18": {
+            "name": "FastEthernet0/18",
+            "adminUp": true
+          },
+          "FastEthernet0/19": {
+            "name": "FastEthernet0/19",
+            "adminUp": true
+          },
+          "FastEthernet0/20": {
+            "name": "FastEthernet0/20",
+            "adminUp": true
+          },
+          "FastEthernet0/21": {
+            "name": "FastEthernet0/21",
+            "adminUp": true
+          },
+          "FastEthernet0/22": {
+            "name": "FastEthernet0/22",
+            "adminUp": true
+          },
+          "FastEthernet0/23": {
+            "name": "FastEthernet0/23",
+            "adminUp": true
+          },
+          "FastEthernet0/24": {
+            "name": "FastEthernet0/24",
+            "adminUp": true
+          },
+          "GigabitEthernet0/1": {
+            "name": "GigabitEthernet0/1",
+            "adminUp": true
+          },
+          "GigabitEthernet0/2": {
+            "name": "GigabitEthernet0/2",
+            "adminUp": true
+          },
+          "Vlan1": {
+            "name": "Vlan1",
+            "adminUp": false
+          }
+        },
+        "staticRoutes": [],
+        "ipRouting": false,
+        "lines": {
+          "con 0": {
+            "login": false
+          },
+          "vty 0 4": {
+            "login": false
+          }
+        },
+        "vlans": {
+          "1": "default"
+        },
+        "stpPriority": 32768,
+        "dhcpExcluded": [],
+        "dhcpPools": []
+      }
+    },
+    {
+      "id": "srv0",
+      "vendorId": "cisco",
+      "modelId": "generic_server",
+      "displayName": "Web-DNS",
+      "x": 520.0,
+      "y": 200.0,
+      "poweredOn": true,
+      "config": {
+        "hostname": "Web-DNS",
+        "domainLookup": true,
+        "passwordEncryption": false,
+        "interfaces": {
+          "FastEthernet0": {
+            "name": "FastEthernet0",
+            "adminUp": true,
+            "ip": "192.168.5.5",
+            "mask": "255.255.255.0",
+            "mode": "access"
+          }
+        },
+        "staticRoutes": [],
+        "ipRouting": false,
+        "host": {
+          "dhcp": false
+        },
+        "lines": {
+          "con 0": {
+            "login": false
+          },
+          "vty 0 4": {
+            "login": false
+          }
+        },
+        "vlans": {
+          "1": "default"
+        },
+        "stpPriority": 32768,
+        "dhcpExcluded": [],
+        "dhcpPools": [],
+        "services": {
+          "dhcpEnabled": false,
+          "dnsEnabled": true,
+          "httpEnabled": true,
+          "dnsRecords": [
+            {
+              "name": "web.lab.local",
+              "type": "a",
+              "value": "192.168.5.5"
+            }
+          ],
+          "httpPages": {
+            "/index.html": "<html><body><h1>Android Packet Tracer Beta</h1><p>Welcome to web.lab.local — STP loop blocked, DNS resolved, HTTP 200 OK!</p></body></html>"
+          }
+        }
+      }
+    }
+  ],
+  "links": [
+    {
+      "id": "lnk_1",
+      "cable": "copperStraight",
+      "a": "pc0:FastEthernet0",
+      "b": "sw0:FastEthernet0/3"
+    },
+    {
+      "id": "lnk_2",
+      "cable": "copperCross",
+      "a": "sw0:FastEthernet0/1",
+      "b": "sw1:FastEthernet0/1"
+    },
+    {
+      "id": "lnk_3",
+      "cable": "copperCross",
+      "a": "sw0:FastEthernet0/2",
+      "b": "sw1:FastEthernet0/2"
+    },
+    {
+      "id": "lnk_4",
+      "cable": "copperStraight",
+      "a": "sw1:FastEthernet0/3",
+      "b": "srv0:FastEthernet0"
+    }
+  ],
+  "notes": [
+    {
+      "id": "note_1",
+      "x": 160.0,
+      "y": 20.0,
+      "text": "Redundant STP Loop (Priority 4096 = Root)\nOne link turns Amber (Altn BLK)",
+      "colorHex": "#FFF59D"
+    },
+    {
+      "id": "note_2",
+      "x": 390.0,
+      "y": 290.0,
+      "text": "DNS: web.lab.local -> 192.168.5.5\nHTTP: /index.html",
+      "colorHex": "#FFF59D"
+    }
+  ],
+  "scenarios": []
+}

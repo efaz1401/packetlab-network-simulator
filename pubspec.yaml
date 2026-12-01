@@ -9,3 +9,8 @@ workspace:
   - packages/cli_framework
   - packages/vendor_cisco
   - apps/android_packet_tracer
+
+dev_dependencies:
+  cli_framework: any
+  sim_core: any
+  vendor_cisco: any

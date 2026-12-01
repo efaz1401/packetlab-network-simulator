@@ -1,0 +1,443 @@
+{
+  "format": "android-packet-tracer",
+  "schemaVersion": 1,
+  "title": "04 — OSPF Area 0 & Router DHCP",
+  "instructions": "1. Press +30s twice so OSPF reaches FULL adjacency (check R0 Tables -> OSPF & Routing).\n2. Open PC-DHCP -> Desktop -> Command Prompt and run \"ipconfig /renew\".\n3. Run \"ping 192.168.20.10\" and inspect \"show ip dhcp binding\" on R0.",
+  "devices": [
+    {
+      "id": "pc0",
+      "vendorId": "cisco",
+      "modelId": "generic_pc",
+      "displayName": "PC-DHCP",
+      "x": 50.0,
+      "y": 210.0,
+      "poweredOn": true,
+      "config": {
+        "hostname": "PC-DHCP",
+        "domainLookup": true,
+        "passwordEncryption": false,
+        "interfaces": {
+          "FastEthernet0": {
+            "name": "FastEthernet0",
+            "adminUp": true,
+            "ipFromDhcp": true,
+            "mode": "access"
+          }
+        },
+        "staticRoutes": [],
+        "ipRouting": false,
+        "host": {
+          "dhcp": true
+        },
+        "lines": {
+          "con 0": {
+            "login": false
+          },
+          "vty 0 4": {
+            "login": false
+          }
+        },
+        "vlans": {
+          "1": "default"
+        },
+        "stpPriority": 32768,
+        "dhcpExcluded": [],
+        "dhcpPools": []
+      }
+    },
+    {
+      "id": "r0",
+      "vendorId": "cisco",
+      "modelId": "cisco_1941",
+      "displayName": "R0",
+      "x": 200.0,
+      "y": 140.0,
+      "poweredOn": true,
+      "config": {
+        "hostname": "R0",
+        "domainLookup": true,
+        "passwordEncryption": false,
+        "interfaces": {
+          "GigabitEthernet0/0": {
+            "name": "GigabitEthernet0/0",
+            "adminUp": true,
+            "ip": "192.168.10.1",
+            "mask": "255.255.255.0",
+            "mode": "access"
+          },
+          "GigabitEthernet0/1": {
+            "name": "GigabitEthernet0/1",
+            "adminUp": false,
+            "mode": "access"
+          },
+          "Serial0/0/0": {
+            "name": "Serial0/0/0",
+            "adminUp": true,
+            "ip": "10.0.12.1",
+            "mask": "255.255.255.252",
+            "clockRate": 64000,
+            "mode": "access"
+          },
+          "Serial0/0/1": {
+            "name": "Serial0/0/1",
+            "adminUp": false,
+            "mode": "access"
+          }
+        },
+        "staticRoutes": [],
+        "ipRouting": true,
+        "lines": {
+          "con 0": {
+            "login": false
+          },
+          "vty 0 4": {
+            "login": false
+          }
+        },
+        "vlans": {
+          "1": "default"
+        },
+        "stpPriority": 32768,
+        "dhcpExcluded": [
+          [
+            "192.168.10.1",
+            "192.168.10.9"
+          ]
+        ],
+        "dhcpPools": [
+          {
+            "name": "LAN10",
+            "network": "192.168.10.0",
+            "mask": "255.255.255.0",
+            "defaultRouter": "192.168.10.1",
+            "maxUsers": 254
+          }
+        ],
+        "ospf": {
+          "processId": 1,
+          "routerId": "1.1.1.1",
+          "defaultInfoOriginate": false,
+          "networks": [
+            {
+              "network": "192.168.10.0",
+              "wildcard": "0.0.0.255",
+              "area": 0
+            },
+            {
+              "network": "10.0.12.0",
+              "wildcard": "0.0.0.3",
+              "area": 0
+            }
+          ],
+          "passiveInterfaces": []
+        }
+      },
+      "startupConfig": {
+        "hostname": "R0",
+        "domainLookup": true,
+        "passwordEncryption": false,
+        "interfaces": {
+          "GigabitEthernet0/0": {
+            "name": "GigabitEthernet0/0",
+            "adminUp": true,
+            "ip": "192.168.10.1",
+            "mask": "255.255.255.0",
+            "mode": "access"
+          },
+          "GigabitEthernet0/1": {
+            "name": "GigabitEthernet0/1",
+            "adminUp": false,
+            "mode": "access"
+          },
+          "Serial0/0/0": {
+            "name": "Serial0/0/0",
+            "adminUp": true,
+            "ip": "10.0.12.1",
+            "mask": "255.255.255.252",
+            "clockRate": 64000,
+            "mode": "access"
+          },
+          "Serial0/0/1": {
+            "name": "Serial0/0/1",
+            "adminUp": false,
+            "mode": "access"
+          }
+        },
+        "staticRoutes": [],
+        "ipRouting": true,
+        "lines": {
+          "con 0": {
+            "login": false
+          },
+          "vty 0 4": {
+            "login": false
+          }
+        },
+        "vlans": {
+          "1": "default"
+        },
+        "stpPriority": 32768,
+        "dhcpExcluded": [
+          [
+            "192.168.10.1",
+            "192.168.10.9"
+          ]
+        ],
+        "dhcpPools": [
+          {
+            "name": "LAN10",
+            "network": "192.168.10.0",
+            "mask": "255.255.255.0",
+            "defaultRouter": "192.168.10.1",
+            "maxUsers": 254
+          }
+        ],
+        "ospf": {
+          "processId": 1,
+          "routerId": "1.1.1.1",
+          "defaultInfoOriginate": false,
+          "networks": [
+            {
+              "network": "192.168.10.0",
+              "wildcard": "0.0.0.255",
+              "area": 0
+            },
+            {
+              "network": "10.0.12.0",
+              "wildcard": "0.0.0.3",
+              "area": 0
+            }
+          ],
+          "passiveInterfaces": []
+        }
+      }
+    },
+    {
+      "id": "r1",
+      "vendorId": "cisco",
+      "modelId": "cisco_1941",
+      "displayName": "R1",
+      "x": 380.0,
+      "y": 140.0,
+      "poweredOn": true,
+      "config": {
+        "hostname": "R1",
+        "domainLookup": true,
+        "passwordEncryption": false,
+        "interfaces": {
+          "GigabitEthernet0/0": {
+            "name": "GigabitEthernet0/0",
+            "adminUp": false,
+            "mode": "access"
+          },
+          "GigabitEthernet0/1": {
+            "name": "GigabitEthernet0/1",
+            "adminUp": true,
+            "ip": "192.168.20.1",
+            "mask": "255.255.255.0",
+            "mode": "access"
+          },
+          "Serial0/0/0": {
+            "name": "Serial0/0/0",
+            "adminUp": true,
+            "ip": "10.0.12.2",
+            "mask": "255.255.255.252",
+            "mode": "access"
+          },
+          "Serial0/0/1": {
+            "name": "Serial0/0/1",
+            "adminUp": false,
+            "mode": "access"
+          }
+        },
+        "staticRoutes": [],
+        "ipRouting": true,
+        "lines": {
+          "con 0": {
+            "login": false
+          },
+          "vty 0 4": {
+            "login": false
+          }
+        },
+        "vlans": {
+          "1": "default"
+        },
+        "stpPriority": 32768,
+        "dhcpExcluded": [],
+        "dhcpPools": [],
+        "ospf": {
+          "processId": 1,
+          "routerId": "2.2.2.2",
+          "defaultInfoOriginate": false,
+          "networks": [
+            {
+              "network": "10.0.12.0",
+              "wildcard": "0.0.0.3",
+              "area": 0
+            },
+            {
+              "network": "192.168.20.0",
+              "wildcard": "0.0.0.255",
+              "area": 0
+            }
+          ],
+          "passiveInterfaces": []
+        }
+      },
+      "startupConfig": {
+        "hostname": "R1",
+        "domainLookup": true,
+        "passwordEncryption": false,
+        "interfaces": {
+          "GigabitEthernet0/0": {
+            "name": "GigabitEthernet0/0",
+            "adminUp": false,
+            "mode": "access"
+          },
+          "GigabitEthernet0/1": {
+            "name": "GigabitEthernet0/1",
+            "adminUp": true,
+            "ip": "192.168.20.1",
+            "mask": "255.255.255.0",
+            "mode": "access"
+          },
+          "Serial0/0/0": {
+            "name": "Serial0/0/0",
+            "adminUp": true,
+            "ip": "10.0.12.2",
+            "mask": "255.255.255.252",
+            "mode": "access"
+          },
+          "Serial0/0/1": {
+            "name": "Serial0/0/1",
+            "adminUp": false,
+            "mode": "access"
+          }
+        },
+        "staticRoutes": [],
+        "ipRouting": true,
+        "lines": {
+          "con 0": {
+            "login": false
+          },
+          "vty 0 4": {
+            "login": false
+          }
+        },
+        "vlans": {
+          "1": "default"
+        },
+        "stpPriority": 32768,
+        "dhcpExcluded": [],
+        "dhcpPools": [],
+        "ospf": {
+          "processId": 1,
+          "routerId": "2.2.2.2",
+          "defaultInfoOriginate": false,
+          "networks": [
+            {
+              "network": "10.0.12.0",
+              "wildcard": "0.0.0.3",
+              "area": 0
+            },
+            {
+              "network": "192.168.20.0",
+              "wildcard": "0.0.0.255",
+              "area": 0
+            }
+          ],
+          "passiveInterfaces": []
+        }
+      }
+    },
+    {
+      "id": "pc1",
+      "vendorId": "cisco",
+      "modelId": "generic_pc",
+      "displayName": "PC1",
+      "x": 520.0,
+      "y": 210.0,
+      "poweredOn": true,
+      "config": {
+        "hostname": "PC1",
+        "domainLookup": true,
+        "passwordEncryption": false,
+        "interfaces": {
+          "FastEthernet0": {
+            "name": "FastEthernet0",
+            "adminUp": true,
+            "ip": "192.168.20.10",
+            "mask": "255.255.255.0",
+            "mode": "access"
+          }
+        },
+        "staticRoutes": [],
+        "ipRouting": false,
+        "host": {
+          "dhcp": false,
+          "gateway": "192.168.20.1"
+        },
+        "lines": {
+          "con 0": {
+            "login": false
+          },
+          "vty 0 4": {
+            "login": false
+          }
+        },
+        "vlans": {
+          "1": "default"
+        },
+        "stpPriority": 32768,
+        "dhcpExcluded": [],
+        "dhcpPools": []
+      }
+    }
+  ],
+  "links": [
+    {
+      "id": "lnk_1",
+      "cable": "copperCross",
+      "a": "pc0:FastEthernet0",
+      "b": "r0:GigabitEthernet0/0"
+    },
+    {
+      "id": "lnk_2",
+      "cable": "serialDce",
+      "a": "r0:Serial0/0/0",
+      "b": "r1:Serial0/0/0",
+      "dce": "r0:Serial0/0/0"
+    },
+    {
+      "id": "lnk_3",
+      "cable": "copperCross",
+      "a": "r1:GigabitEthernet0/1",
+      "b": "pc1:FastEthernet0"
+    }
+  ],
+  "notes": [
+    {
+      "id": "note_1",
+      "x": 40.0,
+      "y": 40.0,
+      "text": "DHCP LAN: 192.168.10.0/24\nPool excludes .1-.9",
+      "colorHex": "#FFF59D"
+    },
+    {
+      "id": "note_2",
+      "x": 220.0,
+      "y": 40.0,
+      "text": "OSPF Area 0 Serial WAN\n10.0.12.0/30 (cost 64)",
+      "colorHex": "#FFF59D"
+    },
+    {
+      "id": "note_3",
+      "x": 430.0,
+      "y": 40.0,
+      "text": "Remote LAN: 192.168.20.0/24",
+      "colorHex": "#FFF59D"
+    }
+  ],
+  "scenarios": []
+}
