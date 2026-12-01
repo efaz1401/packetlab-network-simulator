@@ -1,0 +1,14 @@
+.superpowers/
+.dart_tool/
+.packages
+build/
+**/build/
+**/.dart_tool/
+**/android/key.properties
+**/*.jks
+**/*.keystore
+**/android/local.properties
+*.iml
+.idea/
+.vscode/
+.DS_Store
