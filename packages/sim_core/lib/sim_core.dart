@@ -19,4 +19,5 @@ export 'src/net/network_types.dart';
 export 'src/pdu/arp_packet.dart';
 export 'src/pdu/ipv4_icmp_packet.dart';
 export 'src/pdu/link_frame.dart';
+export 'src/persistence/apt_json_serializer.dart';
 export 'src/routing/routing_table.dart';

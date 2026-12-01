@@ -151,6 +151,36 @@ final class LabBuilder {
     return this;
   }
 
+  static DeviceNode reconstructDevice(Map<String, Object?> json) {
+    final id = json['id']! as String;
+    final modelId = (json['modelId'] as String?) ?? 'generic_pc';
+    final displayName = (json['displayName'] as String?) ?? id;
+    final x = ((json['x'] as num?) ?? 0).toDouble();
+    final y = ((json['y'] as num?) ?? 0).toDouble();
+    final builder = LabBuilder();
+    switch (modelId) {
+      case 'cisco_1941':
+      case 'cisco_2911':
+        builder.router(id);
+      case 'cisco_2960':
+        builder.switch_(id);
+      case 'cisco_3560':
+        builder.switch_(id, l3: true);
+      case 'generic_server':
+        builder.server(id);
+      case 'generic_hub':
+        builder.hub(id);
+      default:
+        builder.pc(id);
+    }
+    final dev = builder._topo.devices[id]!;
+    dev
+      ..displayName = displayName
+      ..x = x
+      ..y = y;
+    return dev;
+  }
+
   Lab build() {
     for (final l in _pendingLinks) {
       _topo.connect(l.a, l.b, l.cable);
