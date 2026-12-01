@@ -48,6 +48,7 @@ final class SimulationEngine {
   int _nextSeq = 1;
   int _nextEventId = 1;
   int _nextJobId = 1;
+  int _stateRevision = 0;
   SimMode _mode = SimMode.realtime;
   bool constantDelay = true;
   bool _bufferFull = false;
@@ -72,6 +73,7 @@ final class SimulationEngine {
   }
 
   int get clockMs => _clockMs;
+  int get stateRevision => _stateRevision;
   SimMode get mode => _mode;
   bool get bufferFull => _bufferFull;
   int get cursorIndex => _cursorIndex;
@@ -187,6 +189,7 @@ final class SimulationEngine {
     if (!peerSt.lineProtocolUp) return;
 
     st.txPackets++;
+    _stateRevision++;
     if (recordOriginEvent) {
       recordFrameEvent(
         protocol: frame.protocolType,
@@ -261,6 +264,7 @@ final class SimulationEngine {
     _historyLog.add(evt);
     _stepCollector?.add(evt);
     _cursorIndex = _historyLog.length - 1;
+    _stateRevision++;
     return evt;
   }
 
@@ -297,6 +301,7 @@ final class SimulationEngine {
         _drainNonTimerEvents();
         throw SimulationOverloadException(processed);
       }
+      _stateRevision++;
       next.action();
     }
     _clockMs = targetMs;
@@ -327,6 +332,7 @@ final class SimulationEngine {
         _drainNonTimerEvents();
         throw SimulationOverloadException(processed);
       }
+      _stateRevision++;
       next.action();
     }
     return true;
@@ -346,6 +352,7 @@ final class SimulationEngine {
         _cursorIndex++;
       }
       _cursorIndex--;
+      _stateRevision++;
       notifyChanged();
       return batch;
     }
@@ -369,6 +376,7 @@ final class SimulationEngine {
             _drainNonTimerEvents();
             throw SimulationOverloadException(processed);
           }
+          _stateRevision++;
           ev.action();
         }
       } finally {
@@ -387,6 +395,7 @@ final class SimulationEngine {
   int stepBackward() {
     if (_cursorIndex < 0 || _historyLog.isEmpty) {
       _cursorIndex = -1;
+      _stateRevision++;
       notifyChanged();
       return _cursorIndex;
     }
@@ -394,6 +403,7 @@ final class SimulationEngine {
     while (_cursorIndex >= 0 && _historyLog[_cursorIndex].timestampMs == curTs) {
       _cursorIndex--;
     }
+    _stateRevision++;
     notifyChanged();
     return _cursorIndex;
   }
@@ -402,6 +412,7 @@ final class SimulationEngine {
     _historyLog.clear();
     _bufferFull = false;
     _cursorIndex = -1;
+    _stateRevision++;
     notifyChanged();
   }
 
@@ -553,6 +564,7 @@ final class SimulationEngine {
         }
       });
     }
+    _stateRevision++;
     notifyChanged();
     return status;
   }
@@ -572,6 +584,7 @@ final class SimulationEngine {
     prev?.stopAll(this);
     topology.recomputeLinkStates();
     syncStacks();
+    _stateRevision++;
     notifyChanged();
   }
 
@@ -593,6 +606,7 @@ final class SimulationEngine {
     }
     topology.recomputeLinkStates();
     syncStacks();
+    _stateRevision++;
     notifyChanged();
   }
 

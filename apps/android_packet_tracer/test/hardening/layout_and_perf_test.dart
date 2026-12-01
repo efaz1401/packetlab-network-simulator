@@ -1,4 +1,5 @@
 import 'package:android_packet_tracer/app/about_dialog.dart';
+import 'package:android_packet_tracer/canvas/topology_canvas.dart';
 import 'package:android_packet_tracer/desktop/pc_desktop_sheet.dart';
 import 'package:android_packet_tracer/desktop/server_services_sheet.dart';
 import 'package:android_packet_tracer/labs/starter_labs_sheet.dart';
@@ -149,4 +150,131 @@ void main() {
     expect(swWatch.elapsedMilliseconds, lessThan(250));
     ctrl.dispose();
   });
+
+  testWidgets(
+    'empty_workspace_screen_does_not_rebuild_on_idle_realtime_ticks',
+    (tester) async {
+      final ctrl = WorkspaceController();
+      var disposed = false;
+      addTearDown(() {
+        if (!disposed) ctrl.dispose();
+      });
+      var notifications = 0;
+      ctrl.addListener(() => notifications++);
+
+      await tester.pumpWidget(
+        MaterialApp(home: WorkspaceScreen(controller: ctrl)),
+      );
+      await tester.pump();
+
+      final initialScaffold = tester.widget<Scaffold>(find.byType(Scaffold));
+      final initialCanvas = tester.widget<TopologyCanvas>(
+        find.byType(TopologyCanvas),
+      );
+      final initialBar = tester.widget<SimulationBar>(
+        find.byType(SimulationBar),
+      );
+
+      for (var i = 0; i < 20; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+
+      expect(notifications, 0);
+      expect(
+        identical(tester.widget<Scaffold>(find.byType(Scaffold)), initialScaffold),
+        isTrue,
+      );
+      expect(
+        identical(
+          tester.widget<TopologyCanvas>(find.byType(TopologyCanvas)),
+          initialCanvas,
+        ),
+        isTrue,
+      );
+      expect(
+        identical(
+          tester.widget<SimulationBar>(find.byType(SimulationBar)),
+          initialBar,
+        ),
+        isTrue,
+      );
+      expect(find.text('0.0s'), findsOneWidget);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      disposed = true;
+      ctrl.dispose();
+    },
+  );
+
+  testWidgets(
+    'idle_non_empty_workspace_updates_clock_without_rebuilding_scaffold',
+    (tester) async {
+      final ctrl = WorkspaceController();
+      var disposed = false;
+      addTearDown(() {
+        if (!disposed) ctrl.dispose();
+      });
+      final pc0 = ctrl.addDeviceFromTemplate(
+        'cisco',
+        'generic_pc',
+        const Offset(100, 100),
+      );
+      final pc1 = ctrl.addDeviceFromTemplate(
+        'cisco',
+        'generic_pc',
+        const Offset(300, 100),
+      );
+      ctrl.connectPorts(
+        PortRef(pc0.id, 'FastEthernet0'),
+        PortRef(pc1.id, 'FastEthernet0'),
+        CableType.copperCross,
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(home: WorkspaceScreen(controller: ctrl)),
+      );
+      await tester.pump();
+      expect(find.text('0.0s'), findsOneWidget);
+
+      var notifications = 0;
+      ctrl.addListener(() => notifications++);
+
+      final initialScaffold = tester.widget<Scaffold>(find.byType(Scaffold));
+      final initialCanvas = tester.widget<TopologyCanvas>(
+        find.byType(TopologyCanvas),
+      );
+      final initialBar = tester.widget<SimulationBar>(
+        find.byType(SimulationBar),
+      );
+
+      for (var i = 0; i < 20; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+
+      expect(notifications, 0);
+      expect(
+        identical(tester.widget<Scaffold>(find.byType(Scaffold)), initialScaffold),
+        isTrue,
+      );
+      expect(
+        identical(
+          tester.widget<TopologyCanvas>(find.byType(TopologyCanvas)),
+          initialCanvas,
+        ),
+        isTrue,
+      );
+      expect(
+        identical(
+          tester.widget<SimulationBar>(find.byType(SimulationBar)),
+          initialBar,
+        ),
+        isTrue,
+      );
+      expect(find.text('1.0s'), findsOneWidget);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      disposed = true;
+      ctrl.dispose();
+    },
+  );
 }

@@ -1,4 +1,6 @@
 import 'dart:math' as math;
+import 'dart:typed_data';
+import 'dart:ui' show PointMode;
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
@@ -181,6 +183,7 @@ class _TopologyCanvasState extends State<TopologyCanvas> {
                             topology: topo,
                             showPortLabels: ctrl.showPortLabels,
                             colorScheme: Theme.of(context).colorScheme,
+                            revision: ctrl.paintRevision,
                           ),
                         ),
                       ),
@@ -562,24 +565,36 @@ class _TopologyLinksPainter extends CustomPainter {
     required this.topology,
     required this.showPortLabels,
     required this.colorScheme,
+    required this.revision,
   });
 
   final Topology topology;
   final bool showPortLabels;
   final ColorScheme colorScheme;
+  final int revision;
+
+  static final Float32List _gridPoints = _buildGridPoints();
+
+  static Float32List _buildGridPoints() {
+    const step = 40.0;
+    final coords = <double>[];
+    for (var x = step; x < TopologyCanvas.canvasWidth; x += step) {
+      for (var y = step; y < TopologyCanvas.canvasHeight; y += step) {
+        coords.add(x);
+        coords.add(y);
+      }
+    }
+    return Float32List.fromList(coords);
+  }
 
   @override
   void paint(Canvas canvas, Size size) {
-    // Subtle dot grid
+    // Subtle dot grid drawn in one single GPU call.
     final gridPaint = Paint()
       ..color = colorScheme.outlineVariant.withValues(alpha: 0.35)
-      ..strokeWidth = 1;
-    const step = 40.0;
-    for (var x = step; x < size.width; x += step) {
-      for (var y = step; y < size.height; y += step) {
-        canvas.drawCircle(Offset(x, y), 1.0, gridPaint);
-      }
-    }
+      ..strokeWidth = 2.0
+      ..strokeCap = StrokeCap.round;
+    canvas.drawRawPoints(PointMode.points, _gridPoints, gridPaint);
 
     final segments = _TopologyCanvasState._computeLinkSegments(topology);
     for (final link in topology.links.values) {
@@ -692,5 +707,8 @@ class _TopologyLinksPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_TopologyLinksPainter old) => true;
+  bool shouldRepaint(_TopologyLinksPainter old) =>
+      old.revision != revision ||
+      old.showPortLabels != showPortLabels ||
+      old.colorScheme != colorScheme;
 }

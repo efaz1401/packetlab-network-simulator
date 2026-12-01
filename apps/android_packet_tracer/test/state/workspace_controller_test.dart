@@ -53,4 +53,119 @@ void main() {
     expect(ctrl.overloadWarning, contains('Simulation paused'));
     ctrl.dispose();
   });
+
+  test('empty_workspace_does_not_rebuild_scaffold_on_realtime_ticks', () {
+    final emptyCtrl = WorkspaceController(startTicker: false);
+    var emptyNotifications = 0;
+    var emptyClockUpdates = 0;
+    emptyCtrl.addListener(() => emptyNotifications++);
+    emptyCtrl.clockMsNotifier.addListener(() => emptyClockUpdates++);
+    for (var i = 0; i < 20; i++) {
+      emptyCtrl.tickOnce(50);
+    }
+    expect(emptyNotifications, 0);
+    expect(emptyClockUpdates, 0);
+    expect(emptyCtrl.engine.clockMs, 0);
+    expect(emptyCtrl.clockMsNotifier.value, 0);
+    emptyCtrl.dispose();
+
+    final ctrl = WorkspaceController(startTicker: false);
+    final pc0 = ctrl.addDeviceFromTemplate(
+      'cisco',
+      'generic_pc',
+      const Offset(100, 100),
+    );
+    final pc1 = ctrl.addDeviceFromTemplate(
+      'cisco',
+      'generic_pc',
+      const Offset(300, 100),
+    );
+    ctrl.connectPorts(
+      PortRef(pc0.id, 'FastEthernet0'),
+      PortRef(pc1.id, 'FastEthernet0'),
+      CableType.copperCross,
+    );
+    pc0.config.interfaces['FastEthernet0']!
+      ..ip = Ipv4Address.parse('10.0.0.1')
+      ..mask = SubnetMask.fromPrefixLength(24);
+    pc1.config.interfaces['FastEthernet0']!
+      ..ip = Ipv4Address.parse('10.0.0.2')
+      ..mask = SubnetMask.fromPrefixLength(24);
+
+    var notifications = 0;
+    final clockUpdates = <int>[];
+    ctrl.addListener(() => notifications++);
+    ctrl.clockMsNotifier.addListener(() => clockUpdates.add(ctrl.clockMsNotifier.value));
+    final initialStateRev = ctrl.engine.stateRevision;
+    final initialPaintRev = ctrl.paintRevision;
+    for (var i = 0; i < 20; i++) {
+      ctrl.tickOnce(50);
+    }
+    expect(notifications, 0);
+    expect(ctrl.engine.stateRevision, initialStateRev);
+    expect(ctrl.paintRevision, initialPaintRev);
+    expect(ctrl.engine.clockMs, 1000);
+    expect(ctrl.clockMsNotifier.value, 1000);
+    expect(clockUpdates, [200, 400, 600, 800, 1000]);
+
+    expect(ctrl.triggerSimplePdu(pc0.id, pc1.id), isNull);
+    expect(notifications, 1);
+    expect(ctrl.paintRevision, initialPaintRev + 1);
+    final beforeEventTick = notifications;
+    final beforeEventRev = ctrl.engine.stateRevision;
+    ctrl.tickOnce(50);
+    expect(ctrl.engine.stateRevision, greaterThan(beforeEventRev));
+    expect(notifications, greaterThan(beforeEventTick));
+    expect(ctrl.engine.simplePdus.single.status, PduDeliveryStatus.successful);
+    ctrl.dispose();
+  });
+
+  test('clockMsNotifier_stays_synced_across_simulation_and_reset_controls', () {
+    final ctrl = WorkspaceController(startTicker: false);
+    final pc0 = ctrl.addDeviceFromTemplate(
+      'cisco',
+      'generic_pc',
+      const Offset(100, 100),
+    );
+    final pc1 = ctrl.addDeviceFromTemplate(
+      'cisco',
+      'generic_pc',
+      const Offset(300, 100),
+    );
+    ctrl.connectPorts(
+      PortRef(pc0.id, 'FastEthernet0'),
+      PortRef(pc1.id, 'FastEthernet0'),
+      CableType.copperCross,
+    );
+    pc0.config.interfaces['FastEthernet0']!
+      ..ip = Ipv4Address.parse('10.0.0.1')
+      ..mask = SubnetMask.fromPrefixLength(24);
+    pc1.config.interfaces['FastEthernet0']!
+      ..ip = Ipv4Address.parse('10.0.0.2')
+      ..mask = SubnetMask.fromPrefixLength(24);
+
+    ctrl.fastForward(5000);
+    expect(ctrl.clockMsNotifier.value, 5000);
+
+    ctrl.setMode(SimMode.simulation);
+    expect(ctrl.triggerSimplePdu(pc0.id, pc1.id), isNull);
+    ctrl.stepForward();
+    expect(ctrl.clockMsNotifier.value, ctrl.engine.clockMs);
+
+    ctrl.stepBackward();
+    expect(ctrl.clockMsNotifier.value, ctrl.engine.clockMs);
+
+    ctrl.resetSimulation();
+    expect(ctrl.clockMsNotifier.value, ctrl.engine.clockMs);
+
+    ctrl.powerCycleAll();
+    expect(ctrl.clockMsNotifier.value, 0);
+
+    ctrl.fastForward(3000);
+    expect(ctrl.clockMsNotifier.value, 3000);
+
+    ctrl.replaceTopology(Topology());
+    expect(ctrl.clockMsNotifier.value, 0);
+    ctrl.dispose();
+  });
 }

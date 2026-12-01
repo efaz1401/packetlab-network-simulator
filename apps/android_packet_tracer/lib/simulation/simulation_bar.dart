@@ -22,7 +22,6 @@ class SimulationBar extends StatelessWidget {
       builder: (context, _) {
         final isSim = controller.engine.mode == SimMode.simulation;
         final scheme = Theme.of(context).colorScheme;
-        final clockSec = (controller.engine.clockMs / 1000.0).toStringAsFixed(1);
 
         return Material(
           elevation: 2,
@@ -87,9 +86,16 @@ class SimulationBar extends StatelessWidget {
                         label: const Text('+30s'),
                       ),
                       const SizedBox(width: 6),
-                      Text(
-                        '${clockSec}s',
-                        style: Theme.of(context).textTheme.labelSmall,
+                      ValueListenableBuilder<int>(
+                        valueListenable: controller.clockMsNotifier,
+                        builder: (context, clockMs, _) {
+                          final clockSec =
+                              (clockMs / 1000.0).toStringAsFixed(1);
+                          return Text(
+                            '${clockSec}s',
+                            style: Theme.of(context).textTheme.labelSmall,
+                          );
+                        },
                       ),
                     ] else ...[
                       IconButton(

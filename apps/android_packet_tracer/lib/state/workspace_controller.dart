@@ -54,6 +54,8 @@ class WorkspaceController extends ChangeNotifier {
   String? overloadWarning;
   bool _realtimePaused = false;
   bool _disposed = false;
+  final ValueNotifier<int> clockMsNotifier = ValueNotifier<int>(0);
+  int _paintRevision = 0;
 
   Timer? _realtimeTimer;
   Timer? _autoPlayTimer;
@@ -75,16 +77,27 @@ class WorkspaceController extends ChangeNotifier {
   double get playbackSpeed => _playbackSpeed;
   List<ActiveEnvelope> get activeEnvelopes => _activeEnvelopes;
   int get envelopeGeneration => _envelopeGeneration;
+  int get paintRevision => _paintRevision;
+
+  @override
+  void notifyListeners() {
+    _paintRevision++;
+    super.notifyListeners();
+  }
 
   void _onRealtimeTick() {
     if (_disposed || _realtimePaused) return;
     if (engine.mode != SimMode.realtime) return;
+    if (topology.devices.isEmpty) return;
     tickOnce(50);
   }
 
   /// Advances virtual engine clock by [deltaMs], guarding against runaway storms.
   void tickOnce(int deltaMs) {
-    if (_disposed) return;
+    if (_disposed || topology.devices.isEmpty) return;
+    final prevRev = engine.stateRevision;
+    final prevClock = engine.clockMs;
+    final prevWarning = overloadWarning;
     try {
       engine.tick(deltaMs);
     } on SimulationOverloadException {
@@ -92,7 +105,12 @@ class WorkspaceController extends ChangeNotifier {
       overloadWarning =
           'Too many events (possible broadcast storm). Simulation paused.';
     }
-    notifyListeners();
+    if ((engine.clockMs ~/ 200) != (prevClock ~/ 200)) {
+      clockMsNotifier.value = engine.clockMs;
+    }
+    if (engine.stateRevision != prevRev || overloadWarning != prevWarning) {
+      notifyListeners();
+    }
   }
 
   void resumeFromOverload() {
@@ -110,6 +128,7 @@ class WorkspaceController extends ChangeNotifier {
       overloadWarning =
           'Too many events (possible broadcast storm). Simulation paused.';
     }
+    clockMsNotifier.value = engine.clockMs;
     notifyListeners();
   }
 
@@ -121,6 +140,7 @@ class WorkspaceController extends ChangeNotifier {
     _activeEnvelopes = const [];
     _envelopeGeneration++;
     engine.mode = next;
+    clockMsNotifier.value = engine.clockMs;
     notifyListeners();
   }
 
@@ -163,9 +183,11 @@ class WorkspaceController extends ChangeNotifier {
       setAutoPlay(false);
       overloadWarning =
           'Too many events (possible broadcast storm). Simulation paused.';
+      clockMsNotifier.value = engine.clockMs;
       notifyListeners();
       return const [];
     }
+    clockMsNotifier.value = engine.clockMs;
     _activeEnvelopes = _buildEnvelopesFor(batch);
     _envelopeGeneration++;
     notifyListeners();
@@ -175,6 +197,7 @@ class WorkspaceController extends ChangeNotifier {
   void stepBackward() {
     setAutoPlay(false);
     engine.stepBackward();
+    clockMsNotifier.value = engine.clockMs;
     _activeEnvelopes = const [];
     _envelopeGeneration++;
     notifyListeners();
@@ -185,6 +208,7 @@ class WorkspaceController extends ChangeNotifier {
     _activeEnvelopes = const [];
     _envelopeGeneration++;
     engine.resetSimulation();
+    clockMsNotifier.value = engine.clockMs;
     notifyListeners();
   }
 
@@ -282,6 +306,7 @@ class WorkspaceController extends ChangeNotifier {
     overloadWarning = null;
     _realtimePaused = false;
     engine.powerCycleAll();
+    clockMsNotifier.value = engine.clockMs;
     for (final session in _terminals.values) {
       session.reset();
     }
@@ -525,6 +550,7 @@ class WorkspaceController extends ChangeNotifier {
     topology = nextTopology;
     topology.recomputeLinkStates();
     engine = SimulationEngine(topology, seed: seed);
+    clockMsNotifier.value = engine.clockMs;
     isDirty = false;
     notifyListeners();
   }
@@ -560,6 +586,7 @@ class WorkspaceController extends ChangeNotifier {
       h.dispose();
     }
     engine.dispose();
+    clockMsNotifier.dispose();
     super.dispose();
   }
 }
