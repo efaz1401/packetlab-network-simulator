@@ -1,5 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:sim_core/sim_core.dart';
 
+import 'canvas/topology_canvas.dart';
+import 'sheets/cable_inspect_sheet.dart';
+import 'sheets/component_drawer_sheet.dart';
+import 'sheets/port_picker_sheet.dart';
 import 'state/workspace_controller.dart';
 
 void main() {
@@ -63,6 +68,121 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
     super.dispose();
   }
 
+  Future<void> _openComponentDrawer() async {
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (ctx) => ComponentDrawerSheet(
+        controller: _controller,
+        onPicked: () => Navigator.of(ctx).pop(),
+      ),
+    );
+  }
+
+  Future<void> _handleStartWire(DeviceNode device) async {
+    final cable = _controller.activeCableType;
+    final port = await showModalBottomSheet<String>(
+      context: context,
+      builder: (ctx) => PortPickerSheet(
+        device: device,
+        topology: _controller.topology,
+        cableType: cable,
+      ),
+    );
+    if (port == null || !mounted) return;
+    final ref = PortRef(device.id, port);
+
+    if (_controller.pendingWireStart == null) {
+      _controller.pendingWireStart = ref;
+      _controller.setActiveTool(WorkspaceTool.wire, cableType: cable);
+      return;
+    }
+
+    final start = _controller.pendingWireStart!;
+    if (start.deviceId == ref.deviceId) {
+      _showMessage('Select a port on a different device.');
+      return;
+    }
+    try {
+      _controller.connectPorts(start, ref, cable);
+      _controller.setActiveTool(WorkspaceTool.select);
+    } catch (e) {
+      _showMessage('Cannot connect: $e');
+      _controller.setActiveTool(WorkspaceTool.select);
+    }
+  }
+
+  Future<void> _handleTapCable(Link link) async {
+    await showModalBottomSheet<void>(
+      context: context,
+      builder: (ctx) => CableInspectSheet(
+        link: link,
+        topology: _controller.topology,
+        onDisconnect: () {
+          _controller.disconnectLink(link.id);
+          Navigator.of(ctx).pop();
+        },
+      ),
+    );
+  }
+
+  void _handleDeleteDevice(DeviceNode dev) {
+    _controller.deleteDeviceWithUndo(dev.id);
+    ScaffoldMessenger.of(context)
+      ..clearSnackBars()
+      ..showSnackBar(
+        SnackBar(
+          content: Text('Deleted ${dev.displayName}'),
+          action: SnackBarAction(
+            label: 'Undo',
+            onPressed: _controller.undoLastDelete,
+          ),
+        ),
+      );
+  }
+
+  Future<void> _handleTapNote(CanvasNote note) async {
+    final ctrl = TextEditingController(text: note.text);
+    final action = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Edit Note'),
+        content: TextField(
+          controller: ctrl,
+          maxLines: 3,
+          decoration: const InputDecoration(border: OutlineInputBorder()),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop('delete'),
+            child: const Text('Delete'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop('cancel'),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop('save'),
+            child: const Text('Save'),
+          ),
+        ],
+      ),
+    );
+    if (action == 'delete') {
+      _controller.deleteNote(note.id);
+    } else if (action == 'save') {
+      _controller.updateNoteText(note.id, ctrl.text);
+    }
+    ctrl.dispose();
+  }
+
+  void _showMessage(String msg) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..clearSnackBars()
+      ..showSnackBar(SnackBar(content: Text(msg)));
+  }
+
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
@@ -73,6 +193,19 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
           appBar: AppBar(
             title: const Text('Android Packet Tracer Beta'),
             actions: [
+              IconButton(
+                tooltip: 'Add Note',
+                icon: Icon(
+                  _controller.activeTool == WorkspaceTool.note
+                      ? Icons.sticky_note_2
+                      : Icons.sticky_note_2_outlined,
+                ),
+                onPressed: () => _controller.setActiveTool(
+                  _controller.activeTool == WorkspaceTool.note
+                      ? WorkspaceTool.select
+                      : WorkspaceTool.note,
+                ),
+              ),
               IconButton(
                 tooltip: 'Toggle Port Labels',
                 icon: Icon(
@@ -112,12 +245,23 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
                     ),
                   ],
                 ),
-              const Expanded(
-                child: Center(
-                  child: Text('Topology Workspace Ready'),
+              Expanded(
+                child: TopologyCanvas(
+                  controller: _controller,
+                  onOpenCli: (_) {},
+                  onOpenDesktop: (_) {},
+                  onStartWire: _handleStartWire,
+                  onTapCable: _handleTapCable,
+                  onDeleteDevice: _handleDeleteDevice,
+                  onTapNote: _handleTapNote,
                 ),
               ),
             ],
+          ),
+          floatingActionButton: FloatingActionButton.extended(
+            onPressed: _openComponentDrawer,
+            icon: const Icon(Icons.add),
+            label: const Text('Devices'),
           ),
         );
       },

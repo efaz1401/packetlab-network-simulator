@@ -1,0 +1,79 @@
+import 'package:flutter/material.dart';
+import 'package:sim_core/sim_core.dart';
+
+/// Displays compatible physical ports on [device], disabling occupied ports.
+class PortPickerSheet extends StatelessWidget {
+  const PortPickerSheet({
+    super.key,
+    required this.device,
+    required this.topology,
+    required this.cableType,
+    this.onSelected,
+  });
+
+  final DeviceNode device;
+  final Topology topology;
+  final CableType cableType;
+  final void Function(String portName)? onSelected;
+
+  @override
+  Widget build(BuildContext context) {
+    final compatiblePorts = device.ports
+        .where((p) => Topology.isMediaCompatible(p.media, cableType))
+        .toList();
+
+    return SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              'Select Port on ${device.displayName}',
+              style: Theme.of(context).textTheme.titleMedium,
+            ),
+            const SizedBox(height: 8),
+            Flexible(
+              child: ListView.builder(
+                shrinkWrap: true,
+                itemCount: compatiblePorts.length,
+                itemBuilder: (context, idx) {
+                  final port = compatiblePorts[idx];
+                  final ref = PortRef(device.id, port.name);
+                  final existing = topology.linkAt(ref);
+                  final occupied = existing != null;
+                  final peerText = occupied
+                      ? 'In use (${existing.otherEnd(ref)})'
+                      : port.media.name.toUpperCase();
+
+                  return ListTile(
+                    enabled: !occupied,
+                    leading: Icon(
+                      port.media == PortMedia.serial
+                          ? Icons.bolt
+                          : (port.media == PortMedia.console
+                                ? Icons.settings_input_hdmi
+                                : Icons.settings_ethernet),
+                    ),
+                    title: Text(port.name),
+                    subtitle: Text(peerText),
+                    onTap: occupied
+                        ? null
+                        : () {
+                            if (onSelected != null) {
+                              onSelected!(port.name);
+                            } else {
+                              Navigator.of(context).pop(port.name);
+                            }
+                          },
+                  );
+                },
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
