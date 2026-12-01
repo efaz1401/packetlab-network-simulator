@@ -1,0 +1,14 @@
+name: sim_core
+description: Pure Dart discrete-event network simulation core for Android Packet Tracer Beta.
+version: 0.1.0
+publish_to: none
+resolution: workspace
+
+environment:
+  sdk: ^3.12.0
+
+dependencies:
+  collection: ^1.19.0
+
+dev_dependencies:
+  test: ^1.25.0

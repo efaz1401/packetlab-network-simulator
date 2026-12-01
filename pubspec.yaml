@@ -1,0 +1,8 @@
+name: android_packet_tracer_workspace
+publish_to: none
+
+environment:
+  sdk: ^3.12.0
+
+workspace:
+  - packages/sim_core
