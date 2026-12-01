@@ -1,0 +1,385 @@
+import 'dart:async';
+
+import 'package:cli_framework/cli_framework.dart';
+import 'package:flutter/material.dart';
+import 'package:sim_core/sim_core.dart';
+
+import '../state/workspace_controller.dart';
+
+/// Touch-optimized Cisco IOS CLI sheet with dark monospace scrollback,
+/// keyboard-safe inset padding, multi-line paste, and a pinned accessory bar.
+class IosTerminalSheet extends StatefulWidget {
+  const IosTerminalSheet({
+    super.key,
+    required this.controller,
+    required this.device,
+    this.embedded = false,
+  });
+
+  final WorkspaceController controller;
+  final DeviceNode device;
+  final bool embedded;
+
+  @override
+  State<IosTerminalSheet> createState() => _IosTerminalSheetState();
+}
+
+class _IosTerminalSheetState extends State<IosTerminalSheet> {
+  late final TerminalSession _session;
+  final TextEditingController _input = TextEditingController();
+  final ScrollController _scroll = ScrollController();
+  final FocusNode _focus = FocusNode();
+  StreamSubscription<void>? _sub;
+
+  @override
+  void initState() {
+    super.initState();
+    _session = widget.controller.terminalFor(widget.device.id);
+    _sub = _session.onChanged.listen((_) {
+      if (!mounted) return;
+      setState(() {});
+      _scrollToBottom();
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToBottom());
+  }
+
+  @override
+  void dispose() {
+    _sub?.cancel();
+    _input.dispose();
+    _scroll.dispose();
+    _focus.dispose();
+    super.dispose();
+  }
+
+  void _scrollToBottom() {
+    if (!_scroll.hasClients) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (_scroll.hasClients) {
+        _scroll.jumpTo(_scroll.position.maxScrollExtent);
+      }
+    });
+  }
+
+  void _submit(String line) {
+    if (_session.isJobRunning) return;
+    _session.executeLine(line);
+    _input.clear();
+    widget.controller.markDirty();
+    setState(() {});
+    _scrollToBottom();
+    _focus.requestFocus();
+  }
+
+  void _runMacro(String cmd) {
+    if (_session.isJobRunning) return;
+    _session.executeLine(cmd);
+    widget.controller.markDirty();
+    setState(() {});
+    _scrollToBottom();
+  }
+
+  void _handleTab() {
+    final res = _session.tabComplete(_input.text);
+    _input.value = TextEditingValue(
+      text: res.completedText,
+      selection: TextSelection.collapsed(offset: res.completedText.length),
+    );
+    setState(() {});
+    _scrollToBottom();
+  }
+
+  void _handleQuestion() {
+    _session.contextHelp(_input.text);
+    setState(() {});
+    _scrollToBottom();
+  }
+
+  void _insertChar(String ch) {
+    final text = _input.text;
+    final sel = _input.selection;
+    final start = sel.isValid ? sel.start : text.length;
+    final end = sel.isValid ? sel.end : text.length;
+    final next = text.replaceRange(start, end, ch);
+    _input.value = TextEditingValue(
+      text: next,
+      selection: TextSelection.collapsed(offset: start + ch.length),
+    );
+  }
+
+  void _historyUp() {
+    final prev = _session.historyUp();
+    if (prev != null) {
+      _input.value = TextEditingValue(
+        text: prev,
+        selection: TextSelection.collapsed(offset: prev.length),
+      );
+    }
+  }
+
+  void _historyDown() {
+    final next = _session.historyDown();
+    if (next != null) {
+      _input.value = TextEditingValue(
+        text: next,
+        selection: TextSelection.collapsed(offset: next.length),
+      );
+    }
+  }
+
+  Future<void> _showPasteDialog() async {
+    final pasteCtrl = TextEditingController();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Paste Multi-Line IOS Config'),
+        content: TextField(
+          controller: pasteCtrl,
+          maxLines: 8,
+          style: const TextStyle(fontFamily: 'monospace', fontSize: 12),
+          decoration: const InputDecoration(
+            hintText: 'enable\nconf t\nhostname R1\n...',
+            border: OutlineInputBorder(),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Run'),
+          ),
+        ],
+      ),
+    );
+    if (ok == true && pasteCtrl.text.trim().isNotEmpty) {
+      _session.pasteLines(pasteCtrl.text);
+      widget.controller.markDirty();
+      setState(() {});
+      _scrollToBottom();
+    }
+    pasteCtrl.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final insetBottom = MediaQuery.viewInsetsOf(context).bottom;
+    final jobRunning = _session.isJobRunning;
+
+    return Padding(
+      padding: EdgeInsets.only(bottom: insetBottom),
+      child: Container(
+        color: const Color(0xFF0D1117),
+        child: SafeArea(
+          top: !widget.embedded,
+          child: Column(
+            children: [
+              // Compact header
+              Container(
+                color: const Color(0xFF161B22),
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                child: Row(
+                  children: [
+                    const Icon(
+                      Icons.terminal,
+                      color: Color(0xFF58A6FF),
+                      size: 18,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        '${widget.device.displayName} — IOS CLI',
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontWeight: FontWeight.w600,
+                          fontSize: 13,
+                        ),
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    TextButton.icon(
+                      onPressed: jobRunning ? null : _showPasteDialog,
+                      icon: const Icon(Icons.paste, size: 16),
+                      label: const Text('Paste'),
+                    ),
+                    if (!widget.embedded)
+                      IconButton(
+                        tooltip: 'Close CLI',
+                        icon: const Icon(Icons.close, color: Colors.white70),
+                        onPressed: () => Navigator.of(context).pop(),
+                      ),
+                  ],
+                ),
+              ),
+              // Scrollback output
+              Expanded(
+                child: ListView.builder(
+                  controller: _scroll,
+                  padding: const EdgeInsets.all(10),
+                  itemCount: _session.outputLines.length,
+                  itemBuilder: (_, idx) => SelectableText(
+                    _session.outputLines[idx],
+                    style: const TextStyle(
+                      fontFamily: 'monospace',
+                      fontSize: 12.5,
+                      height: 1.32,
+                      color: Color(0xFFE6EDF3),
+                    ),
+                  ),
+                ),
+              ),
+              // Prompt + command input row
+              Container(
+                color: const Color(0xFF161B22),
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                child: Row(
+                  children: [
+                    Text(
+                      _session.prompt,
+                      style: const TextStyle(
+                        fontFamily: 'monospace',
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        color: Color(0xFF7EE787),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: TextField(
+                        key: const ValueKey('cli_input_field'),
+                        controller: _input,
+                        focusNode: _focus,
+                        enabled: !jobRunning,
+                        obscureText: _session.isAwaitingPassword,
+                        autocorrect: false,
+                        enableSuggestions: false,
+                        textInputAction: TextInputAction.done,
+                        style: const TextStyle(
+                          fontFamily: 'monospace',
+                          fontSize: 13,
+                          color: Colors.white,
+                        ),
+                        decoration: InputDecoration(
+                          isDense: true,
+                          border: InputBorder.none,
+                          hintText: jobRunning
+                              ? 'Running command (tap Ctrl+C to abort)...'
+                              : 'Enter IOS command',
+                          hintStyle: const TextStyle(color: Colors.white38),
+                        ),
+                        onSubmitted: _submit,
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: 'Send command',
+                      icon: const Icon(Icons.keyboard_return, color: Color(0xFF58A6FF)),
+                      onPressed: jobRunning ? null : () => _submit(_input.text),
+                    ),
+                  ],
+                ),
+              ),
+              // Pinned mobile CLI accessory bar
+              Container(
+                color: const Color(0xFF21262D),
+                height: 44,
+                child: ListView(
+                  scrollDirection: Axis.horizontal,
+                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+                  children: [
+                    _AccessoryKey(
+                      label: 'Tab',
+                      onTap: jobRunning ? null : _handleTab,
+                    ),
+                    _AccessoryKey(
+                      label: '?',
+                      onTap: jobRunning ? null : _handleQuestion,
+                    ),
+                    _AccessoryKey(
+                      label: '/',
+                      onTap: jobRunning ? null : () => _insertChar('/'),
+                    ),
+                    _AccessoryKey(
+                      label: '↑',
+                      onTap: jobRunning ? null : _historyUp,
+                    ),
+                    _AccessoryKey(
+                      label: '↓',
+                      onTap: jobRunning ? null : _historyDown,
+                    ),
+                    _AccessoryKey(
+                      label: 'Ctrl+C',
+                      danger: true,
+                      onTap: () {
+                        _session.ctrlC();
+                        setState(() {});
+                      },
+                    ),
+                    _AccessoryKey(
+                      label: 'Ctrl+Z',
+                      onTap: () {
+                        _session.ctrlZ();
+                        setState(() {});
+                      },
+                    ),
+                    _AccessoryKey(
+                      label: 'conf t',
+                      onTap: jobRunning ? null : () => _runMacro('conf t'),
+                    ),
+                    _AccessoryKey(
+                      label: 'no shut',
+                      onTap: jobRunning ? null : () => _runMacro('no shut'),
+                    ),
+                    _AccessoryKey(
+                      label: 'sh ip int br',
+                      onTap: jobRunning ? null : () => _runMacro('sh ip int br'),
+                    ),
+                    _AccessoryKey(
+                      label: 'do wr',
+                      onTap: jobRunning ? null : () => _runMacro('do wr'),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _AccessoryKey extends StatelessWidget {
+  const _AccessoryKey({
+    required this.label,
+    required this.onTap,
+    this.danger = false,
+  });
+
+  final String label;
+  final VoidCallback? onTap;
+  final bool danger;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 3),
+      child: OutlinedButton(
+        style: OutlinedButton.styleFrom(
+          padding: const EdgeInsets.symmetric(horizontal: 10),
+          minimumSize: const Size(38, 34),
+          foregroundColor: danger ? const Color(0xFFFF7B72) : Colors.white,
+          side: BorderSide(
+            color: danger ? const Color(0xFFFF7B72) : Colors.white24,
+          ),
+        ),
+        onPressed: onTap,
+        child: Text(
+          label,
+          style: const TextStyle(fontFamily: 'monospace', fontSize: 12),
+        ),
+      ),
+    );
+  }
+}

@@ -2,10 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:sim_core/sim_core.dart';
 
 import 'canvas/topology_canvas.dart';
+import 'desktop/pc_desktop_sheet.dart';
 import 'sheets/cable_inspect_sheet.dart';
 import 'sheets/component_drawer_sheet.dart';
 import 'sheets/port_picker_sheet.dart';
 import 'state/workspace_controller.dart';
+import 'terminal/ios_terminal_sheet.dart';
 
 void main() {
   runApp(const AndroidPacketTracerApp());
@@ -176,6 +178,30 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
     ctrl.dispose();
   }
 
+  Future<void> _openCli(DeviceNode device) async {
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (_) => FractionallySizedBox(
+        heightFactor: 0.88,
+        child: IosTerminalSheet(controller: _controller, device: device),
+      ),
+    );
+  }
+
+  Future<void> _openDesktop(DeviceNode device) async {
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (_) => FractionallySizedBox(
+        heightFactor: 0.85,
+        child: PcDesktopSheet(controller: _controller, device: device),
+      ),
+    );
+  }
+
   void _showMessage(String msg) {
     if (!mounted) return;
     ScaffoldMessenger.of(context)
@@ -248,8 +274,8 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
               Expanded(
                 child: TopologyCanvas(
                   controller: _controller,
-                  onOpenCli: (_) {},
-                  onOpenDesktop: (_) {},
+                  onOpenCli: _openCli,
+                  onOpenDesktop: _openDesktop,
                   onStartWire: _handleStartWire,
                   onTapCable: _handleTapCable,
                   onDeleteDevice: _handleDeleteDevice,
