@@ -1,0 +1,638 @@
+import 'dart:async';
+
+import 'package:cli_framework/cli_framework.dart';
+import 'package:sim_core/sim_core.dart';
+
+import 'cisco_interface_parser.dart';
+import 'cisco_ios_dialect.dart';
+import 'cisco_running_config.dart';
+
+/// Builds User EXEC and Privileged EXEC command trees for [CiscoIosDialect].
+class CiscoExecCommands {
+  CiscoExecCommands._();
+
+  static CommandTree buildUserExec(CiscoIosDialect d) => CommandTree([
+    CommandNode.keyword(
+      'enable',
+      help: 'Turn on privileged commands',
+      handler: (_, _) => d.handleEnable(),
+    ),
+    CommandNode.keyword(
+      'exit',
+      help: 'Exit from the EXEC',
+      handler: (_, _) => d.handleLogout(),
+    ),
+    CommandNode.keyword(
+      'logout',
+      help: 'Exit from the EXEC',
+      handler: (_, _) => d.handleLogout(),
+    ),
+    _pingNode(d),
+    _tracerouteNode(d),
+    CommandNode.keyword(
+      'show',
+      help: 'Show running system information',
+      children: _commonShowChildren(d),
+    ),
+  ]);
+
+  static CommandTree buildPrivExec(CiscoIosDialect d) => CommandTree([
+    CommandNode.keyword(
+      'disable',
+      help: 'Turn off privileged commands',
+      handler: (_, _) {
+        d.mode = IosMode.userExec;
+        return '';
+      },
+    ),
+    CommandNode.keyword(
+      'configure',
+      help: 'Enter configuration mode',
+      children: [
+        CommandNode.keyword(
+          'terminal',
+          help: 'Configure from the terminal',
+          handler: (_, _) {
+            d.mode = IosMode.globalConfig;
+            return 'Enter configuration commands, one per line.  End with CNTL/Z.';
+          },
+        ),
+      ],
+    ),
+    CommandNode.keyword(
+      'exit',
+      help: 'Exit from the EXEC',
+      handler: (_, _) => d.handleLogout(),
+    ),
+    CommandNode.keyword(
+      'logout',
+      help: 'Exit from the EXEC',
+      handler: (_, _) => d.handleLogout(),
+    ),
+    _pingNode(d),
+    _tracerouteNode(d),
+    CommandNode.keyword(
+      'show',
+      help: 'Show running system information',
+      children: [
+        ..._commonShowChildren(d),
+        CommandNode.keyword(
+          'running-config',
+          help: 'Current operating configuration',
+          handler: (_, _) => CiscoRunningConfigRenderer.render(d.device),
+        ),
+        CommandNode.keyword(
+          'startup-config',
+          help: 'Contents of startup configuration',
+          handler: (_, _) {
+            final startup = d.device.startupConfig;
+            if (startup == null) {
+              return 'startup-config is not present';
+            }
+            return CiscoRunningConfigRenderer.render(
+              d.device,
+              configOverride: startup,
+            );
+          },
+        ),
+      ],
+    ),
+    CommandNode.keyword(
+      'copy',
+      help: 'Copy from one file to another',
+      children: [
+        CommandNode.keyword(
+          'running-config',
+          help: 'Copy from current system configuration',
+          children: [
+            CommandNode.keyword(
+              'startup-config',
+              help: 'Copy to startup configuration',
+              handler: (_, _) {
+                d.device.saveStartup();
+                return 'Building configuration...\n[OK]';
+              },
+            ),
+          ],
+        ),
+      ],
+    ),
+    CommandNode.keyword(
+      'write',
+      help: 'Write running configuration to memory',
+      handler: (_, _) {
+        d.device.saveStartup();
+        return 'Building configuration...\n[OK]';
+      },
+      children: [
+        CommandNode.keyword(
+          'memory',
+          help: 'Write to NV memory',
+          handler: (_, _) {
+            d.device.saveStartup();
+            return 'Building configuration...\n[OK]';
+          },
+        ),
+        CommandNode.keyword(
+          'erase',
+          help: 'Erase NV memory',
+          handler: (_, _) {
+            d.device.eraseStartup();
+            return 'Erasing the nvram filesystem will remove all configuration files!\n[OK]\nErase of nvram: complete';
+          },
+        ),
+      ],
+    ),
+    CommandNode.keyword(
+      'erase',
+      help: 'Erase a filesystem',
+      children: [
+        CommandNode.keyword(
+          'startup-config',
+          help: 'Erase contents of configuration memory',
+          handler: (_, _) {
+            d.device.eraseStartup();
+            return 'Erasing the nvram filesystem will remove all configuration files!\n[OK]\nErase of nvram: complete';
+          },
+        ),
+      ],
+    ),
+    CommandNode.keyword(
+      'reload',
+      help: 'Halt and perform a cold restart',
+      handler: (_, _) => d.handleReload(),
+    ),
+    CommandNode.keyword(
+      'clear',
+      help: 'Reset functions',
+      children: [
+        CommandNode.keyword(
+          'arp-cache',
+          help: 'Clear the entire ARP cache',
+          handler: (_, _) {
+            d.device.runtime.arp.clear();
+            return '';
+          },
+        ),
+        CommandNode.keyword(
+          'mac',
+          help: 'MAC forwarding table',
+          children: [
+            CommandNode.keyword(
+              'address-table',
+              help: 'Clear MAC address table entries',
+              children: [
+                CommandNode.keyword(
+                  'dynamic',
+                  help: 'Clear dynamic MAC entries',
+                  handler: (_, _) {
+                    d.device.runtime.cam.removeWhere((_, v) => !v.isStatic);
+                    return '';
+                  },
+                ),
+              ],
+            ),
+          ],
+        ),
+      ],
+    ),
+  ]);
+
+  static CommandNode _pingNode(CiscoIosDialect d) => CommandNode.keyword(
+    'ping',
+    help: 'Send echo messages',
+    children: [
+      CommandNode.arg(
+        'target',
+        kind: ArgKind.ipv4,
+        help: 'Destination IPv4 address',
+        handler: (ctx, args) =>
+            _startPing(d, ctx.userData! as TerminalSession, args['target']!, 5),
+        children: [
+          CommandNode.keyword(
+            'repeat',
+            help: 'Specify repeat count',
+            children: [
+              CommandNode.arg(
+                'count',
+                kind: ArgKind.integer,
+                minInt: 1,
+                maxInt: 100,
+                help: 'Repeat count',
+                handler: (ctx, args) => _startPing(
+                  d,
+                  ctx.userData! as TerminalSession,
+                  args['target']!,
+                  int.parse(args['count']!),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    ],
+  );
+
+  static CommandNode _tracerouteNode(CiscoIosDialect d) => CommandNode.keyword(
+    'traceroute',
+    help: 'Trace route to destination',
+    children: [
+      CommandNode.arg(
+        'target',
+        kind: ArgKind.ipv4,
+        help: 'Destination IPv4 address',
+        handler: (ctx, args) =>
+            _startTraceroute(d, ctx.userData! as TerminalSession, args['target']!),
+      ),
+    ],
+  );
+
+  static List<CommandNode> _commonShowChildren(CiscoIosDialect d) => [
+    CommandNode.keyword(
+      'ip',
+      help: 'IP information',
+      children: [
+        CommandNode.keyword(
+          'interface',
+          help: 'IP interface status and configuration',
+          children: [
+            CommandNode.keyword(
+              'brief',
+              help: 'Brief summary of IP status and configuration',
+              handler: (_, _) => showIpInterfaceBrief(d.device),
+            ),
+          ],
+        ),
+        CommandNode.keyword(
+          'route',
+          help: 'IP routing table',
+          handler: (_, _) => showIpRoute(d.device, d.topology),
+        ),
+      ],
+    ),
+    CommandNode.keyword(
+      'interfaces',
+      help: 'Interface status and configuration',
+      handler: (_, _) => showInterfaces(d.device, null),
+      children: [
+        CommandNode.rest(
+          'ifSpec',
+          help: 'Specific interface',
+          handler: (_, args) {
+            final resolved = CiscoInterfaceParser.resolve(
+              d.device,
+              args['ifSpec']!,
+            );
+            if (resolved == null) {
+              return "% Invalid input detected at '^' marker.";
+            }
+            return showInterfaces(d.device, resolved);
+          },
+        ),
+      ],
+    ),
+    CommandNode.keyword(
+      'arp',
+      help: 'ARP table',
+      handler: (_, _) => showArp(d.device, d.engine.clockMs),
+    ),
+    CommandNode.keyword(
+      'mac',
+      help: 'MAC configuration',
+      children: [
+        CommandNode.keyword(
+          'address-table',
+          help: 'MAC forwarding table',
+          handler: (_, _) => showMacAddressTable(d.device),
+        ),
+      ],
+    ),
+    CommandNode.keyword(
+      'version',
+      help: 'System hardware and software status',
+      handler: (_, _) => showVersion(d.device),
+    ),
+  ];
+
+  static String _startPing(
+    CiscoIosDialect d,
+    TerminalSession session,
+    String targetStr,
+    int count,
+  ) {
+    final target = Ipv4Address.parse(targetStr);
+    final pingJob = d.engine.startPing(
+      d.device.id,
+      target,
+      count: count,
+      iosStyle: true,
+    );
+    late final StreamSubscription<String> sub;
+    final cliJob = CliJob(
+      onCancel: () {
+        pingJob.cancel();
+        sub.cancel();
+      },
+    );
+    cliJob.emitLine('Type escape sequence to abort.');
+    cliJob.emitLine(
+      'Sending $count, 100-byte ICMP Echos to $target, timeout is 2 seconds:',
+    );
+    cliJob.emitLine('');
+
+    sub = pingJob.lineStream.listen(
+      (token) => cliJob.emitInline(token),
+      onDone: () {
+        final r = pingJob.result;
+        final pct = r.sent == 0 ? 0 : ((r.received * 100) ~/ r.sent);
+        final validRtts = r.rttsMs.whereType<int>().toList();
+        if (validRtts.isEmpty) {
+          cliJob.emitLine('Success rate is $pct percent (${r.received}/${r.sent})');
+        } else {
+          validRtts.sort();
+          final minRtt = validRtts.first;
+          final maxRtt = validRtts.last;
+          final avgRtt =
+              validRtts.reduce((a, b) => a + b) ~/ validRtts.length;
+          cliJob.emitLine(
+            'Success rate is $pct percent (${r.received}/${r.sent}), '
+            'round-trip min/avg/max = $minRtt/$avgRtt/$maxRtt ms',
+          );
+        }
+        cliJob.complete();
+      },
+    );
+
+    session.startJob(cliJob);
+    return '';
+  }
+
+  static String _startTraceroute(
+    CiscoIosDialect d,
+    TerminalSession session,
+    String targetStr,
+  ) {
+    final target = Ipv4Address.parse(targetStr);
+    final traceJob = d.engine.startTraceroute(d.device.id, target);
+    late final StreamSubscription<String> sub;
+    final cliJob = CliJob(
+      onCancel: () {
+        traceJob.cancel();
+        sub.cancel();
+      },
+    );
+    cliJob.emitLine('Type escape sequence to abort.');
+    cliJob.emitLine('Tracing the route to $target');
+    cliJob.emitLine('');
+
+    sub = traceJob.lineStream.listen(
+      (line) => cliJob.emitLine(line),
+      onDone: () => cliJob.complete(),
+    );
+
+    session.startJob(cliJob);
+    return '';
+  }
+
+  static String showIpInterfaceBrief(DeviceNode device) {
+    final b = StringBuffer();
+    b.writeln(
+      '${'Interface'.padRight(23)}'
+      '${'IP-Address'.padRight(16)}'
+      '${'OK?'.padRight(4)}'
+      '${'Method'.padRight(7)}'
+      '${'Status'.padRight(22)}'
+      'Protocol',
+    );
+
+    final ordered = _orderedInterfaceNames(device);
+    for (final name in ordered) {
+      final cfg = device.config.interfaces[name]!;
+      final st = device.runtime.portState(name);
+      final ipStr = cfg.ip?.toString() ?? 'unassigned';
+      final method = cfg.ipFromDhcp
+          ? 'DHCP'
+          : (cfg.ip != null ? 'manual' : 'unset');
+      final status = !cfg.adminUp
+          ? 'administratively down'
+          : (st.carrierUp ? 'up' : 'down');
+      final proto = st.lineProtocolUp ? 'up' : 'down';
+      b.writeln(
+        '${name.padRight(23)}'
+        '${ipStr.padRight(16)}'
+        '${'YES'.padRight(4)}'
+        '${method.padRight(7)}'
+        '${status.padRight(22)}'
+        '$proto',
+      );
+    }
+    return b.toString().trimRight();
+  }
+
+  static String showIpRoute(DeviceNode device, Topology topology) {
+    final table = RoutingTable.buildFor(device, topology);
+    final b = StringBuffer();
+    b.writeln('Codes: L - local, C - connected, S - static, R - RIP, O - OSPF');
+    b.writeln('       * - candidate default');
+    b.writeln();
+
+    RouteEntry? defaultRoute;
+    for (final e in table.entries) {
+      if (e.network == Ipv4Address.zero && e.mask.prefixLength == 0) {
+        defaultRoute = e;
+        break;
+      }
+    }
+    if (defaultRoute == null) {
+      b.writeln('Gateway of last resort is not set');
+    } else {
+      final via = defaultRoute.nextHop?.toString() ?? '0.0.0.0';
+      b.writeln('Gateway of last resort is $via to network 0.0.0.0');
+    }
+
+    if (table.entries.isEmpty) {
+      return b.toString().trimRight();
+    }
+    b.writeln();
+
+    // Build printable records including `/32` Local entries for active connected interfaces.
+    final lines = <({Ipv4Address net, int prefix, String text})>[];
+    for (final e in table.entries) {
+      final isDefault = e.network == Ipv4Address.zero && e.mask.prefixLength == 0;
+      final baseCode = switch (e.source) {
+        RouteSource.connected => 'C',
+        RouteSource.staticRoute => 'S',
+        RouteSource.rip => 'R',
+        RouteSource.ospf => 'O',
+      };
+      final code = isDefault ? '$baseCode*' : baseCode;
+      final cidr = '${e.network}/${e.mask.prefixLength}';
+
+      if (e.source == RouteSource.connected) {
+        lines.add((
+          net: e.network,
+          prefix: e.mask.prefixLength,
+          text: '${code.padRight(5)}$cidr is directly connected, ${e.egressInterface}',
+        ));
+        final ifaceCfg = device.config.interfaces[e.egressInterface];
+        if (ifaceCfg?.ip != null) {
+          lines.add((
+            net: ifaceCfg!.ip!,
+            prefix: 32,
+            text:
+                '${'L'.padRight(5)}${ifaceCfg.ip}/32 is directly connected, ${e.egressInterface}',
+          ));
+        }
+      } else {
+        final metricPart = '[${e.adminDistance}/${e.metric}]';
+        final viaPart = e.nextHop != null
+            ? (e.egressInterface != null
+                ? 'via ${e.nextHop}, ${e.egressInterface}'
+                : 'via ${e.nextHop}')
+            : 'is directly connected, ${e.egressInterface}';
+        lines.add((
+          net: e.network,
+          prefix: e.mask.prefixLength,
+          text: '${code.padRight(5)}$cidr $metricPart $viaPart',
+        ));
+      }
+    }
+
+    lines.sort((a, b) {
+      final c = a.net.compareTo(b.net);
+      if (c != 0) return c;
+      return a.prefix.compareTo(b.prefix);
+    });
+    for (final l in lines) {
+      b.writeln(l.text);
+    }
+    return b.toString().trimRight();
+  }
+
+  static String showInterfaces(DeviceNode device, String? onlyName) {
+    final names = onlyName != null ? [onlyName] : _orderedInterfaceNames(device);
+    final b = StringBuffer();
+    for (final name in names) {
+      final cfg = device.config.interfaces[name];
+      if (cfg == null) continue;
+      final st = device.runtime.portState(name);
+      final status = !cfg.adminUp
+          ? 'administratively down'
+          : (st.carrierUp ? 'up' : 'down');
+      final proto = st.lineProtocolUp ? 'up' : 'down';
+      final spec = device.tryPort(name);
+      final bwKbps = (spec?.bandwidthBps ?? 1000000000) ~/ 1000;
+      b.writeln('$name is $status, line protocol is $proto');
+      if (spec?.media == PortMedia.serial) {
+        b.writeln('  Hardware is HD64570 Serial, encapsulation HDLC');
+      } else {
+        b.writeln(
+          '  Hardware is Ethernet, address is ${device.macFor(name).toCiscoString()}',
+        );
+      }
+      if (cfg.description != null) {
+        b.writeln('  Description: ${cfg.description}');
+      }
+      if (cfg.ip != null && cfg.mask != null) {
+        b.writeln('  Internet address is ${cfg.ip}/${cfg.mask!.prefixLength}');
+      }
+      b.writeln('  MTU 1500 bytes, BW $bwKbps Kbit/sec');
+      b.writeln(
+        '  ${st.rxPackets} packets input, ${st.txPackets} packets output',
+      );
+    }
+    return b.toString().trimRight();
+  }
+
+  static String showArp(DeviceNode device, int nowMs) {
+    final b = StringBuffer();
+    b.writeln(
+      'Protocol  Address          Age (min)  Hardware Addr   Type   Interface',
+    );
+    // Include own active interfaces with '-' age, like real Cisco IOS.
+    for (final name in _orderedInterfaceNames(device)) {
+      final cfg = device.config.interfaces[name]!;
+      final st = device.runtime.portState(name);
+      final spec = device.tryPort(name);
+      if (cfg.ip != null &&
+          st.lineProtocolUp &&
+          spec?.media != PortMedia.serial) {
+        b.writeln(
+          '${'Internet'.padRight(10)}'
+          '${cfg.ip.toString().padRight(17)}'
+          '${'-'.padRight(11)}'
+          '${device.macFor(name).toCiscoString().padRight(16)}'
+          '${'ARPA'.padRight(7)}'
+          '$name',
+        );
+      }
+    }
+    final entries = device.runtime.arp.values.toList()
+      ..sort((a, b) => a.ip.compareTo(b.ip));
+    for (final e in entries) {
+      final remainingMs = (e.expiresAtMs - nowMs).clamp(0, SimConstants.arpCacheTtlMs);
+      final ageMin = ((SimConstants.arpCacheTtlMs - remainingMs) ~/ 60000)
+          .clamp(0, 240);
+      b.writeln(
+        '${'Internet'.padRight(10)}'
+        '${e.ip.toString().padRight(17)}'
+        '${ageMin.toString().padRight(11)}'
+        '${e.mac.toCiscoString().padRight(16)}'
+        '${'ARPA'.padRight(7)}'
+        '${e.interfaceName}',
+      );
+    }
+    return b.toString().trimRight();
+  }
+
+  static String showMacAddressTable(DeviceNode device) {
+    final b = StringBuffer();
+    b.writeln('          Mac Address Table');
+    b.writeln('-------------------------------------------');
+    b.writeln('Vlan    Mac Address       Type        Ports');
+    b.writeln('----    -----------       --------    -----');
+    final entries = device.runtime.cam.values.toList()
+      ..sort((a, b) {
+        final v = a.vlanId.compareTo(b.vlanId);
+        if (v != 0) return v;
+        return a.mac.toCiscoString().compareTo(b.mac.toCiscoString());
+      });
+    for (final e in entries) {
+      final type = e.isStatic ? 'STATIC' : 'DYNAMIC';
+      b.writeln(
+        '${e.vlanId.toString().padLeft(4)}    '
+        '${e.mac.toCiscoString().padRight(18)}'
+        '${type.padRight(12)}'
+        '${CiscoInterfaceParser.abbreviate(e.portName)}',
+      );
+    }
+    return b.toString().trimRight();
+  }
+
+  static String showVersion(DeviceNode device) =>
+      'Android Packet Tracer Beta — Simulated IOS Engine\n'
+      'Model: ${device.modelId} (${device.displayName})\n'
+      'Hostname: ${device.config.hostname}\n'
+      'Base Ethernet MAC Address: ${device.baseMac.toCiscoString()}';
+
+  static List<String> _orderedInterfaceNames(DeviceNode device) {
+    final ordered = <String>[];
+    for (final p in device.ports) {
+      if (p.media == PortMedia.console) continue;
+      if (device.config.interfaces.containsKey(p.name)) {
+        ordered.add(p.name);
+      }
+      final subs = device.config.interfaces.keys
+          .where((k) => k.startsWith('${p.name}.'))
+          .toList()
+        ..sort();
+      ordered.addAll(subs);
+    }
+    final extras = device.config.interfaces.keys
+        .where((k) => !ordered.contains(k) && k != 'Console0')
+        .toList()
+      ..sort();
+    ordered.addAll(extras);
+    return ordered;
+  }
+}

@@ -1,0 +1,813 @@
+import 'package:cli_framework/cli_framework.dart';
+import 'package:sim_core/sim_core.dart';
+
+import 'cisco_interface_parser.dart';
+import 'cisco_ios_dialect.dart';
+
+/// Builds Global Config, Interface Config, and Line Config command trees.
+class CiscoConfigCommands {
+  CiscoConfigCommands._();
+
+  static CommandNode _exitNode(CiscoIosDialect d, IosMode target) =>
+      CommandNode.keyword(
+        'exit',
+        help: 'Exit from current configuration mode',
+        handler: (_, _) {
+          d.mode = target;
+          return '';
+        },
+      );
+
+  static CommandNode _endNode(CiscoIosDialect d) => CommandNode.keyword(
+    'end',
+    help: 'Exit from configure mode',
+    handler: (_, _) {
+      d.mode = IosMode.privExec;
+      return '%SYS-5-CONFIG_I: Configured from console by console';
+    },
+  );
+
+  static CommandNode _doNode(CiscoIosDialect d) => CommandNode.keyword(
+    'do',
+    help: 'To run exec commands in config mode',
+    children: [
+      CommandNode.rest(
+        'execCmd',
+        help: 'EXEC command to execute',
+        handler: (ctx, args) =>
+            d.executeDo(args['execCmd']!, ctx.userData! as TerminalSession),
+      ),
+    ],
+  );
+
+  static CommandNode _interfaceJumpNode(CiscoIosDialect d) =>
+      CommandNode.keyword(
+        'interface',
+        help: 'Select an interface to configure',
+        children: [
+          CommandNode.keyword(
+            'range',
+            help: 'Interface range command',
+            children: [
+              CommandNode.rest(
+                'rangeSpec',
+                help: 'Interface range specification',
+                handler: (_, args) => d.enterInterfaceRange(args['rangeSpec']!),
+              ),
+            ],
+          ),
+          CommandNode.rest(
+            'ifSpec',
+            help: 'Interface name (e.g. g0/0, fa0/1, s0/0/0, vlan 10)',
+            handler: (_, args) => d.enterInterface(args['ifSpec']!),
+          ),
+        ],
+      );
+
+  static CommandNode _lineJumpNode(CiscoIosDialect d) => CommandNode.keyword(
+    'line',
+    help: 'Configure a terminal line',
+    children: [
+      CommandNode.keyword(
+        'console',
+        help: 'Primary terminal line',
+        children: [
+          CommandNode.arg(
+            'first',
+            kind: ArgKind.integer,
+            minInt: 0,
+            maxInt: 0,
+            help: 'Line number',
+            handler: (_, _) {
+              d.activeLine = 'con 0';
+              d.mode = IosMode.lineConfig;
+              return '';
+            },
+          ),
+        ],
+      ),
+      CommandNode.keyword(
+        'vty',
+        help: 'Virtual terminal',
+        children: [
+          CommandNode.arg(
+            'first',
+            kind: ArgKind.integer,
+            minInt: 0,
+            maxInt: 15,
+            help: 'First line number',
+            handler: (_, _) {
+              d.activeLine = 'vty 0 4';
+              d.mode = IosMode.lineConfig;
+              return '';
+            },
+            children: [
+              CommandNode.arg(
+                'last',
+                kind: ArgKind.integer,
+                minInt: 0,
+                maxInt: 15,
+                help: 'Last line number',
+                handler: (_, _) {
+                  d.activeLine = 'vty 0 4';
+                  d.mode = IosMode.lineConfig;
+                  return '';
+                },
+              ),
+            ],
+          ),
+        ],
+      ),
+    ],
+  );
+
+  static CommandTree buildGlobalConfig(CiscoIosDialect d) => CommandTree([
+    _exitNode(d, IosMode.privExec),
+    _endNode(d),
+    _doNode(d),
+    CommandNode.keyword(
+      'hostname',
+      help: 'Set system network name',
+      children: [
+        CommandNode.arg(
+          'name',
+          help: 'Host name',
+          handler: (_, args) {
+            d.device.config.hostname = args['name']!;
+            return '';
+          },
+        ),
+      ],
+    ),
+    CommandNode.keyword(
+      'enable',
+      help: 'Modify enable password parameters',
+      children: [
+        CommandNode.keyword(
+          'secret',
+          help: 'Assign the privileged level secret',
+          children: [
+            CommandNode.arg(
+              'secret',
+              help: 'Secret password',
+              handler: (_, args) {
+                d.device.config.enableSecret = args['secret']!;
+                return '';
+              },
+            ),
+          ],
+        ),
+        CommandNode.keyword(
+          'password',
+          help: 'Assign the privileged level password',
+          children: [
+            CommandNode.arg(
+              'password',
+              help: 'Enable password',
+              handler: (_, args) {
+                d.device.config.enablePassword = args['password']!;
+                return '';
+              },
+            ),
+          ],
+        ),
+      ],
+    ),
+    CommandNode.keyword(
+      'service',
+      help: 'Modify use of network based services',
+      children: [
+        CommandNode.keyword(
+          'password-encryption',
+          help: 'Encrypt system passwords',
+          handler: (_, _) {
+            d.device.config.passwordEncryption = true;
+            return '';
+          },
+        ),
+      ],
+    ),
+    CommandNode.keyword(
+      'banner',
+      help: 'Define a login banner',
+      children: [
+        CommandNode.keyword(
+          'motd',
+          help: 'Set Message of the Day banner',
+          children: [
+            CommandNode.rest(
+              'text',
+              help: 'Delimited banner text',
+              handler: (_, args) {
+                var text = args['text']!.trim();
+                if (text.length >= 2 && text[0] == text[text.length - 1]) {
+                  text = text.substring(1, text.length - 1);
+                }
+                d.device.config.bannerMotd = text;
+                return '';
+              },
+            ),
+          ],
+        ),
+      ],
+    ),
+    CommandNode.keyword(
+      'ip',
+      help: 'Global IP configuration subcommands',
+      children: [
+        CommandNode.keyword(
+          'domain-lookup',
+          help: 'Enable IP Domain Name System hostname translation',
+          handler: (_, _) {
+            d.device.config.domainLookup = true;
+            return '';
+          },
+        ),
+        CommandNode.keyword(
+          'routing',
+          help: 'Enable IP routing',
+          handler: (_, _) {
+            if (d.device.role == DeviceRole.l2Switch) {
+              return "% Invalid input detected at '^' marker.";
+            }
+            d.device.config.ipRouting = true;
+            return '';
+          },
+        ),
+        CommandNode.keyword(
+          'default-gateway',
+          help: 'Specify default gateway (if not routing IP)',
+          children: [
+            CommandNode.arg(
+              'gw',
+              kind: ArgKind.ipv4,
+              help: 'IP address of default gateway',
+              handler: (_, args) {
+                d.device.config.defaultGateway = Ipv4Address.parse(args['gw']!);
+                return '';
+              },
+            ),
+          ],
+        ),
+        CommandNode.keyword(
+          'route',
+          help: 'Establish static routes',
+          children: [
+            CommandNode.arg(
+              'net',
+              kind: ArgKind.ipv4,
+              help: 'Destination prefix',
+              children: [
+                CommandNode.arg(
+                  'mask',
+                  kind: ArgKind.subnetMask,
+                  help: 'Destination prefix mask',
+                  children: [
+                    CommandNode.rest(
+                      'target',
+                      help: 'Next-hop IP address and/or exit interface [distance]',
+                      handler: (_, args) => _addStaticRoute(
+                        d,
+                        args['net']!,
+                        args['mask']!,
+                        args['target']!,
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ],
+        ),
+      ],
+    ),
+    _interfaceJumpNode(d),
+    _lineJumpNode(d),
+    CommandNode.keyword(
+      'no',
+      help: 'Negate a command or set its defaults',
+      children: [
+        CommandNode.keyword(
+          'hostname',
+          help: 'Reset hostname to default',
+          handler: (_, _) {
+            d.device.config.hostname = d.device.factoryConfig.hostname;
+            return '';
+          },
+        ),
+        CommandNode.keyword(
+          'enable',
+          help: 'Remove enable secret/password',
+          children: [
+            CommandNode.keyword(
+              'secret',
+              help: 'Remove enable secret',
+              handler: (_, _) {
+                d.device.config.enableSecret = null;
+                return '';
+              },
+            ),
+            CommandNode.keyword(
+              'password',
+              help: 'Remove enable password',
+              handler: (_, _) {
+                d.device.config.enablePassword = null;
+                return '';
+              },
+            ),
+          ],
+        ),
+        CommandNode.keyword(
+          'service',
+          help: 'Disable service',
+          children: [
+            CommandNode.keyword(
+              'password-encryption',
+              help: 'Disable password encryption',
+              handler: (_, _) {
+                d.device.config.passwordEncryption = false;
+                return '';
+              },
+            ),
+          ],
+        ),
+        CommandNode.keyword(
+          'banner',
+          help: 'Remove banner',
+          children: [
+            CommandNode.keyword(
+              'motd',
+              help: 'Remove MOTD banner',
+              handler: (_, _) {
+                d.device.config.bannerMotd = null;
+                return '';
+              },
+            ),
+          ],
+        ),
+        CommandNode.keyword(
+          'ip',
+          help: 'Negate global IP command',
+          children: [
+            CommandNode.keyword(
+              'domain-lookup',
+              help: 'Disable DNS hostname lookup',
+              handler: (_, _) {
+                d.device.config.domainLookup = false;
+                return '';
+              },
+            ),
+            CommandNode.keyword(
+              'routing',
+              help: 'Disable IP routing',
+              handler: (_, _) {
+                if (d.device.role == DeviceRole.l3Switch) {
+                  d.device.config.ipRouting = false;
+                }
+                return '';
+              },
+            ),
+            CommandNode.keyword(
+              'default-gateway',
+              help: 'Remove default gateway',
+              handler: (_, _) {
+                d.device.config.defaultGateway = null;
+                return '';
+              },
+            ),
+            CommandNode.keyword(
+              'route',
+              help: 'Remove static route',
+              children: [
+                CommandNode.arg(
+                  'net',
+                  kind: ArgKind.ipv4,
+                  help: 'Destination prefix',
+                  children: [
+                    CommandNode.arg(
+                      'mask',
+                      kind: ArgKind.subnetMask,
+                      help: 'Destination prefix mask',
+                      children: [
+                        CommandNode.rest(
+                          'target',
+                          help: 'Next-hop IP / exit interface',
+                          handler: (_, args) => _removeStaticRoute(
+                            d,
+                            args['net']!,
+                            args['mask']!,
+                            args['target']!,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ],
+        ),
+        CommandNode.keyword(
+          'interface',
+          help: 'Remove a logical sub-interface or SVI',
+          children: [
+            CommandNode.rest(
+              'ifSpec',
+              help: 'Logical interface name',
+              handler: (_, args) {
+                final resolved = CiscoInterfaceParser.resolve(
+                  d.device,
+                  args['ifSpec']!,
+                );
+                if (resolved == null) return '% Interface not found';
+                final cfg = d.device.config.interfaces[resolved];
+                if (cfg == null ||
+                    (!cfg.isSubInterface && !cfg.isSvi && !cfg.isLoopback)) {
+                  return '% Cannot remove physical interface $resolved';
+                }
+                d.device.config.interfaces.remove(resolved);
+                d.topology.recomputeLinkStates();
+                return '';
+              },
+            ),
+          ],
+        ),
+      ],
+    ),
+  ]);
+
+  static CommandTree buildInterfaceConfig(CiscoIosDialect d) => CommandTree([
+    _exitNode(d, IosMode.globalConfig),
+    _endNode(d),
+    _doNode(d),
+    _interfaceJumpNode(d),
+    _lineJumpNode(d),
+    CommandNode.keyword(
+      'description',
+      help: 'Interface specific description',
+      children: [
+        CommandNode.rest(
+          'desc',
+          help: 'Up to 240 characters describing this interface',
+          handler: (_, args) {
+            for (final name in d.targetInterfaces) {
+              d.device.config.interfaces[name]?.description = args['desc']!;
+            }
+            return '';
+          },
+        ),
+      ],
+    ),
+    CommandNode.keyword(
+      'ip',
+      help: 'Interface Internet Protocol config commands',
+      children: [
+        CommandNode.keyword(
+          'address',
+          help: 'Set the IP address of an interface',
+          children: [
+            CommandNode.keyword(
+              'dhcp',
+              help: 'IP Address negotiated via DHCP',
+              handler: (_, _) {
+                for (final name in d.targetInterfaces) {
+                  final cfg = d.device.config.interfaces[name];
+                  if (cfg == null) continue;
+                  cfg
+                    ..ipFromDhcp = true
+                    ..ip = null
+                    ..mask = null;
+                }
+                return '';
+              },
+            ),
+            CommandNode.arg(
+              'ip',
+              kind: ArgKind.ipv4,
+              help: 'IP address',
+              children: [
+                CommandNode.arg(
+                  'mask',
+                  kind: ArgKind.subnetMask,
+                  help: 'IP subnet mask',
+                  handler: (_, args) =>
+                      _setIpAddress(d, args['ip']!, args['mask']!),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ],
+    ),
+    CommandNode.keyword(
+      'shutdown',
+      help: 'Shutdown the selected interface',
+      handler: (_, _) => _setShutdown(d, shutdown: true),
+    ),
+    CommandNode.keyword(
+      'clock',
+      help: 'Configure serial interface clock',
+      children: [
+        CommandNode.keyword(
+          'rate',
+          help: 'Configure serial interface clock speed',
+          children: [
+            CommandNode.arg(
+              'bps',
+              kind: ArgKind.integer,
+              minInt: 1200,
+              maxInt: 4000000,
+              help: 'Clock rate in bits per second',
+              handler: (_, args) {
+                final rate = int.parse(args['bps']!);
+                for (final name in d.targetInterfaces) {
+                  final spec = d.device.tryPort(name);
+                  if (spec?.media != PortMedia.serial) {
+                    return '% Clock rate is only valid on Serial interfaces';
+                  }
+                  d.device.config.interfaces[name]!.clockRate = rate;
+                }
+                d.topology.recomputeLinkStates();
+                return '';
+              },
+            ),
+          ],
+        ),
+      ],
+    ),
+    CommandNode.keyword(
+      'no',
+      help: 'Negate a command or set its defaults',
+      children: [
+        CommandNode.keyword(
+          'shutdown',
+          help: 'Enable the selected interface',
+          handler: (_, _) => _setShutdown(d, shutdown: false),
+        ),
+        CommandNode.keyword(
+          'description',
+          help: 'Remove interface description',
+          handler: (_, _) {
+            for (final name in d.targetInterfaces) {
+              d.device.config.interfaces[name]?.description = null;
+            }
+            return '';
+          },
+        ),
+        CommandNode.keyword(
+          'ip',
+          help: 'Negate interface IP configuration',
+          children: [
+            CommandNode.keyword(
+              'address',
+              help: 'Remove IP address',
+              handler: (_, _) {
+                for (final name in d.targetInterfaces) {
+                  final cfg = d.device.config.interfaces[name];
+                  if (cfg == null) continue;
+                  cfg
+                    ..ip = null
+                    ..mask = null
+                    ..ipFromDhcp = false;
+                }
+                return '';
+              },
+            ),
+          ],
+        ),
+        CommandNode.keyword(
+          'clock',
+          help: 'Remove serial clock rate',
+          children: [
+            CommandNode.keyword(
+              'rate',
+              help: 'Remove serial clock rate',
+              handler: (_, _) {
+                for (final name in d.targetInterfaces) {
+                  d.device.config.interfaces[name]?.clockRate = null;
+                }
+                d.topology.recomputeLinkStates();
+                return '';
+              },
+            ),
+          ],
+        ),
+      ],
+    ),
+  ]);
+
+  static CommandTree buildLineConfig(CiscoIosDialect d) => CommandTree([
+    _exitNode(d, IosMode.globalConfig),
+    _endNode(d),
+    _doNode(d),
+    CommandNode.keyword(
+      'password',
+      help: 'Set a password',
+      children: [
+        CommandNode.arg(
+          'pw',
+          help: 'Line password',
+          handler: (_, args) {
+            d.currentLineConfig.password = args['pw']!;
+            return '';
+          },
+        ),
+      ],
+    ),
+    CommandNode.keyword(
+      'login',
+      help: 'Enable password checking',
+      handler: (_, _) {
+        d.currentLineConfig.login = true;
+        return '';
+      },
+    ),
+    CommandNode.keyword(
+      'no',
+      help: 'Negate a line command',
+      children: [
+        CommandNode.keyword(
+          'password',
+          help: 'Remove line password',
+          handler: (_, _) {
+            d.currentLineConfig.password = null;
+            return '';
+          },
+        ),
+        CommandNode.keyword(
+          'login',
+          help: 'Disable password checking',
+          handler: (_, _) {
+            d.currentLineConfig.login = false;
+            return '';
+          },
+        ),
+      ],
+    ),
+  ]);
+
+  static String _setIpAddress(
+    CiscoIosDialect d,
+    String ipStr,
+    String maskStr,
+  ) {
+    final ip = Ipv4Address.parse(ipStr);
+    final mask = SubnetMask.parse(maskStr);
+    final net = mask.networkOf(ip);
+    final bcast = mask.broadcastOf(ip);
+    if (mask.prefixLength < 31 && (ip == net || ip == bcast)) {
+      return '% Bad mask /$mask for address $ip';
+    }
+    for (final name in d.targetInterfaces) {
+      final cfg = d.device.config.interfaces[name];
+      if (cfg == null) continue;
+      if (d.device.role == DeviceRole.l2Switch && !cfg.isSvi) {
+        return '% Invalid input: L2 switchports cannot hold IP addresses';
+      }
+      if (d.device.role == DeviceRole.l3Switch &&
+          !cfg.isSvi &&
+          !cfg.isLoopback &&
+          !cfg.isRoutedPort) {
+        return '% Invalid input: configure "no switchport" first';
+      }
+      final conflict = RoutingTable.validateNoOverlap(
+        d.device,
+        name,
+        ip,
+        mask,
+      );
+      if (conflict != null) {
+        return '% $net overlaps with $conflict';
+      }
+      cfg
+        ..ip = ip
+        ..mask = mask
+        ..ipFromDhcp = false;
+    }
+    d.topology.recomputeLinkStates();
+    return '';
+  }
+
+  static String _setShutdown(CiscoIosDialect d, {required bool shutdown}) {
+    final msgs = <String>[];
+    for (final name in d.targetInterfaces) {
+      final cfg = d.device.config.interfaces[name];
+      if (cfg == null) continue;
+      final wasUp = cfg.adminUp;
+      cfg.adminUp = !shutdown;
+      if (wasUp != cfg.adminUp) {
+        msgs.add(
+          shutdown
+              ? '%LINK-5-CHANGED: Interface $name, changed state to administratively down'
+              : '%LINK-5-CHANGED: Interface $name, changed state to up',
+        );
+      }
+    }
+    d.topology.recomputeLinkStates();
+    for (final name in d.targetInterfaces) {
+      final st = d.device.runtime.portState(name);
+      if (!shutdown && st.lineProtocolUp) {
+        msgs.add(
+          '%LINEPROTO-5-UPDOWN: Line protocol on Interface $name, changed state to up',
+        );
+      } else if (shutdown) {
+        msgs.add(
+          '%LINEPROTO-5-UPDOWN: Line protocol on Interface $name, changed state to down',
+        );
+      }
+    }
+    return msgs.join('\n');
+  }
+
+  static StaticRoute? _parseStaticRoute(
+    DeviceNode device,
+    String netStr,
+    String maskStr,
+    String targetStr,
+  ) {
+    final net = Ipv4Address.parse(netStr);
+    final mask = SubnetMask.parse(maskStr);
+    if (mask.networkOf(net) != net) return null;
+    final parts = CommandTree.tokenize(targetStr);
+    if (parts.isEmpty || parts.length > 3) return null;
+
+    Ipv4Address? nextHop;
+    String? exitIf;
+    var ad = 1;
+
+    var idx = 0;
+    final maybeIp = Ipv4Address.tryParse(parts[idx]);
+    if (maybeIp != null) {
+      nextHop = maybeIp;
+      idx++;
+    } else {
+      exitIf = CiscoInterfaceParser.resolve(device, parts[idx]);
+      if (exitIf == null) return null;
+      idx++;
+      if (idx < parts.length) {
+        final secondIp = Ipv4Address.tryParse(parts[idx]);
+        if (secondIp != null) {
+          nextHop = secondIp;
+          idx++;
+        }
+      }
+    }
+
+    if (idx < parts.length) {
+      final parsedAd = int.tryParse(parts[idx]);
+      if (parsedAd == null || parsedAd < 1 || parsedAd > 255) return null;
+      ad = parsedAd;
+      idx++;
+    }
+    if (idx != parts.length) return null;
+
+    return StaticRoute(
+      network: net,
+      mask: mask,
+      nextHop: nextHop,
+      exitInterface: exitIf,
+      ad: ad,
+    );
+  }
+
+  static String _addStaticRoute(
+    CiscoIosDialect d,
+    String netStr,
+    String maskStr,
+    String targetStr,
+  ) {
+    final route = _parseStaticRoute(d.device, netStr, maskStr, targetStr);
+    if (route == null) {
+      return '% Inconsistent address and mask';
+    }
+    d.device.config.staticRoutes.removeWhere(
+      (r) =>
+          r.network == route.network &&
+          r.mask == route.mask &&
+          r.nextHop == route.nextHop &&
+          r.exitInterface == route.exitInterface,
+    );
+    d.device.config.staticRoutes.add(route);
+    return '';
+  }
+
+  static String _removeStaticRoute(
+    CiscoIosDialect d,
+    String netStr,
+    String maskStr,
+    String targetStr,
+  ) {
+    final route = _parseStaticRoute(d.device, netStr, maskStr, targetStr);
+    if (route == null) {
+      return '% Inconsistent address and mask';
+    }
+    d.device.config.staticRoutes.removeWhere(
+      (r) =>
+          r.network == route.network &&
+          r.mask == route.mask &&
+          r.nextHop == route.nextHop &&
+          r.exitInterface == route.exitInterface,
+    );
+    return '';
+  }
+}

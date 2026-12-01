@@ -54,7 +54,7 @@ final class PingJob implements SimJob {
   bool _done = false;
   final List<int?> _rtts = <int?>[];
   final StringBuffer _patternBuf = StringBuffer();
-  final StreamController<String> _lines = StreamController<String>.broadcast();
+  final StreamController<String> _lines = StreamController<String>.broadcast(sync: true);
   late final void Function(DeviceNode, Ipv4Packet, IcmpPacket, int) _icmpListener;
 
   PingJob({
@@ -208,7 +208,7 @@ final class TracerouteJob implements SimJob {
   bool _reached = false;
   bool _done = false;
   final List<TraceRouteHop> _hops = <TraceRouteHop>[];
-  final StreamController<String> _lines = StreamController<String>.broadcast();
+  final StreamController<String> _lines = StreamController<String>.broadcast(sync: true);
   late final void Function(DeviceNode, Ipv4Packet, IcmpPacket, int) _icmpListener;
 
   TracerouteJob({

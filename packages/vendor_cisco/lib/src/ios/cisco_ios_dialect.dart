@@ -1,0 +1,326 @@
+import 'package:cli_framework/cli_framework.dart';
+import 'package:sim_core/sim_core.dart';
+
+import 'cisco_interface_parser.dart';
+import 'config_commands.dart';
+import 'exec_commands.dart';
+
+/// Cisco IOS CLI modes.
+enum IosMode {
+  userExec,
+  privExec,
+  globalConfig,
+  interfaceConfig,
+  interfaceRangeConfig,
+  lineConfig,
+  vlanConfig,
+  dhcpPoolConfig,
+  routerRipConfig,
+  routerOspfConfig,
+}
+
+enum _AuthPrompt { none, enablePassword, consolePassword }
+
+/// Interactive Cisco IOS CLI dialect implementing User/Privileged EXEC,
+/// Global/Interface/Line config modes, password auth, `do`, `Tab`, `?`, and `^`.
+class CiscoIosDialect implements CliDialect {
+  CiscoIosDialect({
+    required this.device,
+    required this.topology,
+    required this.engine,
+  }) {
+    _userExecTree = CiscoExecCommands.buildUserExec(this);
+    _privExecTree = CiscoExecCommands.buildPrivExec(this);
+    _globalConfigTree = CiscoConfigCommands.buildGlobalConfig(this);
+    _interfaceConfigTree = CiscoConfigCommands.buildInterfaceConfig(this);
+    _lineConfigTree = CiscoConfigCommands.buildLineConfig(this);
+    _initConsoleGate();
+  }
+
+  final DeviceNode device;
+  final Topology topology;
+  final SimulationEngine engine;
+
+  IosMode mode = IosMode.userExec;
+  String? activeInterface;
+  List<String> activeInterfaceRange = const [];
+  String activeLine = 'con 0';
+  int? activeVlanId;
+  String? activeDhcpPool;
+
+  _AuthPrompt _authPrompt = _AuthPrompt.none;
+  int _authAttempts = 0;
+
+  late final CommandTree _userExecTree;
+  late final CommandTree _privExecTree;
+  late final CommandTree _globalConfigTree;
+  late final CommandTree _interfaceConfigTree;
+  late final CommandTree _lineConfigTree;
+
+  List<String> get targetInterfaces {
+    if (mode == IosMode.interfaceRangeConfig) return activeInterfaceRange;
+    if (activeInterface != null) return [activeInterface!];
+    return const [];
+  }
+
+  LineConfig get currentLineConfig =>
+      device.config.lines.putIfAbsent(activeLine, () => LineConfig());
+
+  @override
+  bool get isAwaitingPassword => _authPrompt != _AuthPrompt.none;
+
+  @override
+  String get bootBanner {
+    final buf = StringBuffer();
+    buf.writeln('Android Packet Tracer Beta — Simulated IOS Engine');
+    buf.writeln('Device: ${device.displayName} (${device.modelId})');
+    if (device.config.bannerMotd != null &&
+        device.config.bannerMotd!.isNotEmpty) {
+      buf.writeln();
+      buf.writeln(device.config.bannerMotd);
+    }
+    return buf.toString().trimRight();
+  }
+
+  @override
+  String get prompt {
+    if (isAwaitingPassword) return 'Password: ';
+    final h = device.config.hostname;
+    switch (mode) {
+      case IosMode.userExec:
+        return '$h>';
+      case IosMode.privExec:
+        return '$h#';
+      case IosMode.globalConfig:
+        return '$h(config)#';
+      case IosMode.interfaceConfig:
+        final isSub = activeInterface?.contains('.') ?? false;
+        return isSub ? '$h(config-subif)#' : '$h(config-if)#';
+      case IosMode.interfaceRangeConfig:
+        return '$h(config-if-range)#';
+      case IosMode.lineConfig:
+        return '$h(config-line)#';
+      case IosMode.vlanConfig:
+        return '$h(config-vlan)#';
+      case IosMode.dhcpPoolConfig:
+        return '$h(dhcp-config)#';
+      case IosMode.routerRipConfig:
+      case IosMode.routerOspfConfig:
+        return '$h(config-router)#';
+    }
+  }
+
+  CommandTree get _currentTree {
+    switch (mode) {
+      case IosMode.userExec:
+        return _userExecTree;
+      case IosMode.privExec:
+        return _privExecTree;
+      case IosMode.globalConfig:
+        return _globalConfigTree;
+      case IosMode.interfaceConfig:
+      case IosMode.interfaceRangeConfig:
+        return _interfaceConfigTree;
+      case IosMode.lineConfig:
+        return _lineConfigTree;
+      case IosMode.vlanConfig:
+      case IosMode.dhcpPoolConfig:
+      case IosMode.routerRipConfig:
+      case IosMode.routerOspfConfig:
+        return _globalConfigTree;
+    }
+  }
+
+  void _initConsoleGate() {
+    final con = device.config.lines['con 0'];
+    if (con != null && con.login && con.password != null) {
+      _authPrompt = _AuthPrompt.consolePassword;
+      _authAttempts = 0;
+    } else {
+      _authPrompt = _AuthPrompt.none;
+    }
+  }
+
+  String handleEnable() {
+    final expected =
+        device.config.enableSecret ?? device.config.enablePassword;
+    if (expected != null) {
+      _authPrompt = _AuthPrompt.enablePassword;
+      _authAttempts = 0;
+      return '';
+    }
+    mode = IosMode.privExec;
+    return '';
+  }
+
+  String handleLogout() {
+    mode = IosMode.userExec;
+    final con = device.config.lines['con 0'];
+    if (con != null && con.login && con.password != null) {
+      _authPrompt = _AuthPrompt.consolePassword;
+      _authAttempts = 0;
+      return 'User Access Verification';
+    }
+    return '';
+  }
+
+  String handleReload() {
+    device.reload();
+    topology.recomputeLinkStates();
+    reset();
+    return 'Proceed with reload? [confirm]\nReloading system...';
+  }
+
+  String enterInterface(String spec) {
+    final resolved = CiscoInterfaceParser.resolve(
+      device,
+      spec,
+      allowCreateLogical: true,
+    );
+    if (resolved == null) {
+      return "% Invalid input detected at '^' marker.";
+    }
+    device.config.interfaces.putIfAbsent(
+      resolved,
+      () => InterfaceConfig(
+        name: resolved,
+        adminUp: !resolved.startsWith('Vlan') || device.role != DeviceRole.router,
+      ),
+    );
+    activeInterface = resolved;
+    activeInterfaceRange = const [];
+    mode = IosMode.interfaceConfig;
+    topology.recomputeLinkStates();
+    return '';
+  }
+
+  String enterInterfaceRange(String rangeSpec) {
+    final resolved = CiscoInterfaceParser.resolveRange(device, rangeSpec);
+    if (resolved.isEmpty) {
+      return "% Invalid input detected at '^' marker.";
+    }
+    activeInterface = null;
+    activeInterfaceRange = resolved;
+    mode = IosMode.interfaceRangeConfig;
+    return '';
+  }
+
+  String executeDo(String rawExec, TerminalSession session) {
+    final tokens = CommandTree.tokenize(rawExec);
+    if (tokens.isEmpty) return '% Incomplete command.';
+    return _dispatch(_privExecTree, rawExec, tokens, session, promptLength: 0);
+  }
+
+  @override
+  String execute(String line, TerminalSession session) {
+    if (_authPrompt == _AuthPrompt.enablePassword) {
+      final expected =
+          device.config.enableSecret ?? device.config.enablePassword;
+      if (line.trim() == expected) {
+        _authPrompt = _AuthPrompt.none;
+        _authAttempts = 0;
+        mode = IosMode.privExec;
+        return '';
+      }
+      _authAttempts++;
+      if (_authAttempts >= 3) {
+        _authPrompt = _AuthPrompt.none;
+        _authAttempts = 0;
+        mode = IosMode.userExec;
+        return '% Bad secrets';
+      }
+      return '';
+    }
+
+    if (_authPrompt == _AuthPrompt.consolePassword) {
+      final expected = device.config.lines['con 0']?.password;
+      if (line.trim() == expected) {
+        _authPrompt = _AuthPrompt.none;
+        _authAttempts = 0;
+        mode = IosMode.userExec;
+        return '';
+      }
+      _authAttempts++;
+      if (_authAttempts >= 3) {
+        _authAttempts = 0;
+        return '% Bad passwords';
+      }
+      return '';
+    }
+
+    final trimmed = line.trim();
+    if (trimmed.isEmpty) return '';
+    if (trimmed.startsWith('!')) return ''; // Ignore IOS comment lines on paste.
+
+    final tokens = CommandTree.tokenize(trimmed);
+    return _dispatch(
+      _currentTree,
+      trimmed,
+      tokens,
+      session,
+      promptLength: prompt.length,
+    );
+  }
+
+  String _dispatch(
+    CommandTree tree,
+    String rawInput,
+    List<String> tokens,
+    TerminalSession session, {
+    required int promptLength,
+  }) {
+    final match = tree.match(tokens);
+    if (match.status != MatchStatus.exact || match.handler == null) {
+      return match.errorMessage(rawInput, promptLength: promptLength);
+    }
+    final ctx = CommandContext(
+      rawInput: rawInput,
+      tokens: tokens,
+      userData: session,
+    );
+    final res = match.handler!(ctx, match.args);
+    return res is String ? res : '';
+  }
+
+  @override
+  TabCompleteResult tabComplete(String input) => _currentTree.complete(input);
+
+  @override
+  List<CliHelpItem> contextHelp(String input) => _currentTree.helpFor(input);
+
+  @override
+  void ctrlZ(TerminalSession session) {
+    if (_authPrompt != _AuthPrompt.none) {
+      _authPrompt = _AuthPrompt.none;
+      _authAttempts = 0;
+      return;
+    }
+    if (mode != IosMode.userExec && mode != IosMode.privExec) {
+      mode = IosMode.privExec;
+      session.appendOutput('%SYS-5-CONFIG_I: Configured from console by console');
+    }
+  }
+
+  @override
+  void ctrlC(TerminalSession session) {
+    if (_authPrompt != _AuthPrompt.none) {
+      _authPrompt = _AuthPrompt.none;
+      _authAttempts = 0;
+      return;
+    }
+    if (mode != IosMode.userExec && mode != IosMode.privExec) {
+      mode = IosMode.privExec;
+    }
+  }
+
+  @override
+  void reset() {
+    mode = IosMode.userExec;
+    activeInterface = null;
+    activeInterfaceRange = const [];
+    activeLine = 'con 0';
+    activeVlanId = null;
+    activeDhcpPool = null;
+    _initConsoleGate();
+  }
+}

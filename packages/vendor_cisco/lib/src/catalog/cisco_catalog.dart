@@ -1,6 +1,7 @@
 import 'package:cli_framework/cli_framework.dart';
 import 'package:sim_core/sim_core.dart';
 
+import '../ios/cisco_ios_dialect.dart';
 import '../ios/cisco_running_config.dart';
 
 /// Cisco vendor plugin providing the 7 MVP hardware templates (2 routers,
@@ -297,7 +298,21 @@ class CiscoVendorPlugin implements VendorPlugin {
     DeviceNode device,
     Topology topology,
     SimulationEngine engine,
-  ) => _cliDialectFactory?.call(device, topology, engine);
+  ) {
+    if (_cliDialectFactory != null) {
+      return _cliDialectFactory(device, topology, engine);
+    }
+    if (device.role == DeviceRole.router ||
+        device.role == DeviceRole.l2Switch ||
+        device.role == DeviceRole.l3Switch) {
+      return CiscoIosDialect(
+        device: device,
+        topology: topology,
+        engine: engine,
+      );
+    }
+    return null;
+  }
 
   @override
   String renderRunningConfig(DeviceNode device) =>
