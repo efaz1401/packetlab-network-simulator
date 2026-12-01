@@ -8,6 +8,7 @@ import 'sheets/component_drawer_sheet.dart';
 import 'sheets/port_picker_sheet.dart';
 import 'simulation/event_list_drawer.dart';
 import 'simulation/packet_animation_layer.dart';
+import 'simulation/pdu_inspector_sheet.dart';
 import 'simulation/simulation_bar.dart';
 import 'state/workspace_controller.dart';
 import 'terminal/ios_terminal_sheet.dart';
@@ -224,6 +225,18 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
     }
   }
 
+  Future<void> _openPduInspector(FrameEvent event) async {
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (_) => FractionallySizedBox(
+        heightFactor: 0.85,
+        child: PduInspectorSheet(event: event),
+      ),
+    );
+  }
+
   Future<void> _openEventList() async {
     await showModalBottomSheet<void>(
       context: context,
@@ -233,7 +246,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
         heightFactor: 0.78,
         child: EventListDrawer(
           controller: _controller,
-          onInspectEvent: (_) {},
+          onInspectEvent: _openPduInspector,
         ),
       ),
     );
@@ -322,7 +335,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
                     envelopes: _controller.activeEnvelopes,
                     generation: _controller.envelopeGeneration,
                     playbackSpeed: _controller.playbackSpeed,
-                    onTapEnvelope: (_) {},
+                    onTapEnvelope: _openPduInspector,
                   ),
                 ),
               ),
