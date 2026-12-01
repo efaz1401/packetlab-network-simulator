@@ -268,6 +268,17 @@ class CiscoExecCommands {
           help: 'IP routing table',
           handler: (_, _) => showIpRoute(d.device, d.topology),
         ),
+        CommandNode.keyword(
+          'dhcp',
+          help: 'Show items in the DHCP database',
+          children: [
+            CommandNode.keyword(
+              'binding',
+              help: 'DHCP address bindings',
+              handler: (_, _) => showIpDhcpBinding(d.device),
+            ),
+          ],
+        ),
       ],
     ),
     CommandNode.keyword(
@@ -637,6 +648,23 @@ class CiscoExecCommands {
         '${e.mac.toCiscoString().padRight(18)}'
         '${type.padRight(12)}'
         '${CiscoInterfaceParser.abbreviate(e.portName)}',
+      );
+    }
+    return b.toString().trimRight();
+  }
+
+  static String showIpDhcpBinding(DeviceNode device) {
+    final b = StringBuffer();
+    b.writeln('IP address       Client-ID/              Lease expiration        Type');
+    b.writeln('                 Hardware address');
+    final bindings = device.runtime.dhcpBindings.values.toList()
+      ..sort((a, b) => a.ip.compareTo(b.ip));
+    for (final bind in bindings) {
+      b.writeln(
+        '${bind.ip.toString().padRight(17)}'
+        '${bind.clientMac.toCiscoString().padRight(24)}'
+        '${'--'.padRight(24)}'
+        'Automatic',
       );
     }
     return b.toString().trimRight();

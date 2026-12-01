@@ -216,6 +216,52 @@ class CiscoConfigCommands {
       help: 'Global IP configuration subcommands',
       children: [
         CommandNode.keyword(
+          'dhcp',
+          help: 'Configure DHCP server and relay parameters',
+          children: [
+            CommandNode.keyword(
+              'excluded-address',
+              help: 'Prevent DHCP from assigning certain addresses',
+              children: [
+                CommandNode.arg(
+                  'lowIp',
+                  kind: ArgKind.ipv4,
+                  help: 'Low IP address',
+                  handler: (_, args) {
+                    final low = Ipv4Address.parse(args['lowIp']!);
+                    d.device.config.dhcpExcluded.add((low, low));
+                    return '';
+                  },
+                  children: [
+                    CommandNode.arg(
+                      'highIp',
+                      kind: ArgKind.ipv4,
+                      help: 'High IP address',
+                      handler: (_, args) {
+                        final low = Ipv4Address.parse(args['lowIp']!);
+                        final high = Ipv4Address.parse(args['highIp']!);
+                        d.device.config.dhcpExcluded.add((low, high));
+                        return '';
+                      },
+                    ),
+                  ],
+                ),
+              ],
+            ),
+            CommandNode.keyword(
+              'pool',
+              help: 'Configure DHCP address pools',
+              children: [
+                CommandNode.arg(
+                  'poolName',
+                  help: 'Pool name string',
+                  handler: (_, args) => d.enterDhcpPool(args['poolName']!),
+                ),
+              ],
+            ),
+          ],
+        ),
+        CommandNode.keyword(
           'domain-lookup',
           help: 'Enable IP Domain Name System hostname translation',
           handler: (_, _) {
@@ -446,6 +492,61 @@ class CiscoConfigCommands {
           help: 'Negate global IP command',
           children: [
             CommandNode.keyword(
+              'dhcp',
+              help: 'Remove DHCP configuration',
+              children: [
+                CommandNode.keyword(
+                  'pool',
+                  help: 'Remove DHCP pool',
+                  children: [
+                    CommandNode.arg(
+                      'poolName',
+                      help: 'Pool name',
+                      handler: (_, args) {
+                        d.device.config.dhcpPools.removeWhere(
+                          (p) => p.name == args['poolName']!,
+                        );
+                        return '';
+                      },
+                    ),
+                  ],
+                ),
+                CommandNode.keyword(
+                  'excluded-address',
+                  help: 'Remove excluded address range',
+                  children: [
+                    CommandNode.arg(
+                      'lowIp',
+                      kind: ArgKind.ipv4,
+                      help: 'Low IP',
+                      handler: (_, args) {
+                        final low = Ipv4Address.parse(args['lowIp']!);
+                        d.device.config.dhcpExcluded.removeWhere(
+                          (r) => r.$1 == low && r.$2 == low,
+                        );
+                        return '';
+                      },
+                      children: [
+                        CommandNode.arg(
+                          'highIp',
+                          kind: ArgKind.ipv4,
+                          help: 'High IP',
+                          handler: (_, args) {
+                            final low = Ipv4Address.parse(args['lowIp']!);
+                            final high = Ipv4Address.parse(args['highIp']!);
+                            d.device.config.dhcpExcluded.removeWhere(
+                              (r) => r.$1 == low && r.$2 == high,
+                            );
+                            return '';
+                          },
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ],
+            ),
+            CommandNode.keyword(
               'domain-lookup',
               help: 'Disable DNS hostname lookup',
               handler: (_, _) {
@@ -558,6 +659,24 @@ class CiscoConfigCommands {
       'ip',
       help: 'Interface Internet Protocol config commands',
       children: [
+        CommandNode.keyword(
+          'helper-address',
+          help: 'Specify a destination address for UDP broadcasts',
+          children: [
+            CommandNode.arg(
+              'helperIp',
+              kind: ArgKind.ipv4,
+              help: 'IP destination address',
+              handler: (_, args) {
+                final helper = Ipv4Address.parse(args['helperIp']!);
+                for (final name in d.targetInterfaces) {
+                  d.device.config.interfaces[name]?.helperAddress = helper;
+                }
+                return '';
+              },
+            ),
+          ],
+        ),
         CommandNode.keyword(
           'address',
           help: 'Set the IP address of an interface',
@@ -900,6 +1019,16 @@ class CiscoConfigCommands {
           help: 'Negate interface IP configuration',
           children: [
             CommandNode.keyword(
+              'helper-address',
+              help: 'Remove DHCP relay helper address',
+              handler: (_, _) {
+                for (final name in d.targetInterfaces) {
+                  d.device.config.interfaces[name]?.helperAddress = null;
+                }
+                return '';
+              },
+            ),
+            CommandNode.keyword(
               'address',
               help: 'Remove IP address',
               handler: (_, _) {
@@ -1001,6 +1130,69 @@ class CiscoConfigCommands {
       ),
     ],
   );
+
+  static CommandTree buildDhcpPoolConfig(CiscoIosDialect d) => CommandTree([
+    _exitNode(d, IosMode.globalConfig),
+    _endNode(d),
+    _doNode(d),
+    CommandNode.keyword(
+      'network',
+      help: 'Network number and mask',
+      children: [
+        CommandNode.arg(
+          'net',
+          kind: ArgKind.ipv4,
+          help: 'Network number',
+          children: [
+            CommandNode.arg(
+              'mask',
+              kind: ArgKind.subnetMask,
+              help: 'Subnet mask',
+              handler: (_, args) {
+                final pool = d.currentDhcpPool;
+                if (pool != null) {
+                  pool
+                    ..network = Ipv4Address.parse(args['net']!)
+                    ..mask = SubnetMask.parse(args['mask']!);
+                }
+                return '';
+              },
+            ),
+          ],
+        ),
+      ],
+    ),
+    CommandNode.keyword(
+      'default-router',
+      help: 'Default routers',
+      children: [
+        CommandNode.arg(
+          'gw',
+          kind: ArgKind.ipv4,
+          help: 'Router IP address',
+          handler: (_, args) {
+            d.currentDhcpPool?.defaultRouter = Ipv4Address.parse(args['gw']!);
+            return '';
+          },
+        ),
+      ],
+    ),
+    CommandNode.keyword(
+      'dns-server',
+      help: 'DNS servers',
+      children: [
+        CommandNode.arg(
+          'dns',
+          kind: ArgKind.ipv4,
+          help: 'DNS server IP address',
+          handler: (_, args) {
+            d.currentDhcpPool?.dnsServer = Ipv4Address.parse(args['dns']!);
+            return '';
+          },
+        ),
+      ],
+    ),
+  ]);
 
   static CommandTree buildVlanConfig(CiscoIosDialect d) => CommandTree([
     _exitNode(d, IosMode.globalConfig),

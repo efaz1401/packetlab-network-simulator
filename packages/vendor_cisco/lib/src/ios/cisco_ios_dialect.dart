@@ -19,29 +19,41 @@ enum IosMode {
   routerOspfConfig,
 }
 
-enum _AuthPrompt { none, enablePassword, consolePassword }
+enum _AuthPrompt { none, enablePassword, consolePassword, vtyPassword }
 
 /// Interactive Cisco IOS CLI dialect implementing User/Privileged EXEC,
-/// Global/Interface/Line config modes, password auth, `do`, `Tab`, `?`, and `^`.
+/// Global/Interface/Line/VLAN/DHCP config modes, password auth, `do`, `Tab`, `?`, and `^`.
 class CiscoIosDialect implements CliDialect {
   CiscoIosDialect({
     required this.device,
     required this.topology,
     required this.engine,
-  }) {
+    this.isTelnetSession = false,
+    String? requireVtyPassword,
+  }) : _vtyExpectedPassword = requireVtyPassword {
     _userExecTree = CiscoExecCommands.buildUserExec(this);
     _privExecTree = CiscoExecCommands.buildPrivExec(this);
     _globalConfigTree = CiscoConfigCommands.buildGlobalConfig(this);
     _interfaceConfigTree = CiscoConfigCommands.buildInterfaceConfig(this);
     _lineConfigTree = CiscoConfigCommands.buildLineConfig(this);
     _vlanConfigTree = CiscoConfigCommands.buildVlanConfig(this);
-    _initConsoleGate();
+    _dhcpPoolConfigTree = CiscoConfigCommands.buildDhcpPoolConfig(this);
+    if (isTelnetSession) {
+      if (_vtyExpectedPassword != null) {
+        _authPrompt = _AuthPrompt.vtyPassword;
+      }
+    } else {
+      _initConsoleGate();
+    }
   }
 
   final DeviceNode device;
   final Topology topology;
   final SimulationEngine engine;
+  final bool isTelnetSession;
+  final String? _vtyExpectedPassword;
 
+  bool sessionClosed = false;
   IosMode mode = IosMode.userExec;
   String? activeInterface;
   List<String> activeInterfaceRange = const [];
@@ -58,6 +70,16 @@ class CiscoIosDialect implements CliDialect {
   late final CommandTree _interfaceConfigTree;
   late final CommandTree _lineConfigTree;
   late final CommandTree _vlanConfigTree;
+  late final CommandTree _dhcpPoolConfigTree;
+
+  DhcpPoolConfig? get currentDhcpPool {
+    final name = activeDhcpPool;
+    if (name == null) return null;
+    for (final p in device.config.dhcpPools) {
+      if (p.name == name) return p;
+    }
+    return null;
+  }
 
   List<String> get targetInterfaces {
     if (mode == IosMode.interfaceRangeConfig) return activeInterfaceRange;
@@ -128,6 +150,7 @@ class CiscoIosDialect implements CliDialect {
       case IosMode.vlanConfig:
         return _vlanConfigTree;
       case IosMode.dhcpPoolConfig:
+        return _dhcpPoolConfigTree;
       case IosMode.routerRipConfig:
       case IosMode.routerOspfConfig:
         return _globalConfigTree;
@@ -158,12 +181,32 @@ class CiscoIosDialect implements CliDialect {
 
   String handleLogout() {
     mode = IosMode.userExec;
+    if (isTelnetSession) {
+      sessionClosed = true;
+      return '[Connection closed by foreign host]';
+    }
     final con = device.config.lines['con 0'];
     if (con != null && con.login && con.password != null) {
       _authPrompt = _AuthPrompt.consolePassword;
       _authAttempts = 0;
       return 'User Access Verification';
     }
+    return '';
+  }
+
+  String enterDhcpPool(String poolName) {
+    var exists = false;
+    for (final p in device.config.dhcpPools) {
+      if (p.name == poolName) {
+        exists = true;
+        break;
+      }
+    }
+    if (!exists) {
+      device.config.dhcpPools.add(DhcpPoolConfig(name: poolName));
+    }
+    activeDhcpPool = poolName;
+    mode = IosMode.dhcpPoolConfig;
     return '';
   }
 
@@ -246,6 +289,21 @@ class CiscoIosDialect implements CliDialect {
         _authAttempts = 0;
         mode = IosMode.userExec;
         return '% Bad secrets';
+      }
+      return '';
+    }
+
+    if (_authPrompt == _AuthPrompt.vtyPassword) {
+      if (line.trim() == _vtyExpectedPassword) {
+        _authPrompt = _AuthPrompt.none;
+        _authAttempts = 0;
+        mode = IosMode.userExec;
+        return '';
+      }
+      _authAttempts++;
+      if (_authAttempts >= 3) {
+        sessionClosed = true;
+        return '% Bad passwords\n[Connection closed by foreign host]';
       }
       return '';
     }

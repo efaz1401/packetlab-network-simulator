@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:cli_framework/cli_framework.dart';
 import 'package:sim_core/sim_core.dart';
 
+import '../ios/cisco_ios_dialect.dart';
+
 /// Packet Tracer-style PC/Server Command Prompt session (`C:\>`).
 class HostCliSession extends TerminalSession {
   HostCliSession(
@@ -20,11 +22,13 @@ class HostCliDialect implements CliDialect {
   final Topology topology;
   final SimulationEngine engine;
 
-  @override
-  String get prompt => r'C:\>';
+  CiscoIosDialect? _telnetDialect;
 
   @override
-  bool get isAwaitingPassword => false;
+  String get prompt => _telnetDialect?.prompt ?? r'C:\>';
+
+  @override
+  bool get isAwaitingPassword => _telnetDialect?.isAwaitingPassword ?? false;
 
   @override
   String get bootBanner =>
@@ -33,6 +37,14 @@ class HostCliDialect implements CliDialect {
 
   @override
   String execute(String line, TerminalSession session) {
+    if (_telnetDialect != null) {
+      final out = _telnetDialect!.execute(line, session);
+      if (_telnetDialect!.sessionClosed) {
+        _telnetDialect = null;
+      }
+      return out;
+    }
+
     final tokens = CommandTree.tokenize(line);
     if (tokens.isEmpty) return '';
     final cmd = tokens.first.toLowerCase();
@@ -46,13 +58,17 @@ class HostCliDialect implements CliDialect {
         session.clearOutput();
         return '';
       case 'ipconfig':
-        return _ipconfig(tokens);
+        return _ipconfig(tokens, session);
       case 'arp':
         return _arp(tokens);
       case 'ping':
         return _ping(tokens, session);
       case 'tracert':
         return _tracert(tokens, session);
+      case 'nslookup':
+        return _nslookup(tokens, session);
+      case 'telnet':
+        return _telnet(tokens, session);
       default:
         return "'${tokens.first}' is not recognized as an internal or external command.";
     }
@@ -60,15 +76,46 @@ class HostCliDialect implements CliDialect {
 
   String _helpText() =>
       'Available commands:\n'
-      '  ipconfig [/all]       Display IPv4 configuration\n'
-      '  ping <ip> [-n count]  Send ICMP echo requests\n'
-      '  tracert <ip>          Trace route to destination\n'
-      '  arp -a | -d           Display or clear ARP cache\n'
-      '  cls                   Clear screen\n'
-      '  help                  Show this help message';
+      '  ipconfig [/all|/renew|/release]  IPv4 configuration & DHCP\n'
+      '  ping <ip|host> [-n count]        Send ICMP echo requests\n'
+      '  tracert <ip|host>                Trace route to destination\n'
+      '  nslookup <host>                  Query DNS A/CNAME records\n'
+      '  telnet <ip>                      Open remote VTY session\n'
+      '  arp -a | -d                      Display or clear ARP cache\n'
+      '  cls                              Clear screen\n'
+      '  help                             Show this help message';
 
-  String _ipconfig(List<String> tokens) {
-    final all = tokens.length > 1 && tokens[1].toLowerCase() == '/all';
+  String _ipconfig(List<String> tokens, TerminalSession session) {
+    final arg = tokens.length > 1 ? tokens[1].toLowerCase() : '';
+    if (arg == '/release') {
+      engine.stackFor(host.id).dhcp?.release(host, 'FastEthernet0');
+      topology.recomputeLinkStates();
+      return _formatIpconfig(all: false);
+    }
+    if (arg == '/renew') {
+      final dhcpJob = engine.startDhcpRenew(host.id, 'FastEthernet0');
+      late final StreamSubscription<String> sub;
+      final cliJob = CliJob(
+        onCancel: () {
+          dhcpJob.cancel();
+          sub.cancel();
+        },
+      );
+      cliJob.emitLine('Requesting IP address via DHCP...');
+      sub = dhcpJob.lineStream.listen(
+        (line) => cliJob.emitLine(line),
+        onDone: () {
+          cliJob.emitLine(_formatIpconfig(all: false));
+          cliJob.complete();
+        },
+      );
+      session.startJob(cliJob);
+      return '';
+    }
+    return _formatIpconfig(all: arg == '/all');
+  }
+
+  String _formatIpconfig({required bool all}) {
     final nic = host.config.interfaces['FastEthernet0'];
     final hostCfg = host.config.host ?? HostIpConfig();
     final ip = nic?.ip?.toString() ?? '0.0.0.0';
@@ -105,7 +152,8 @@ class HostCliDialect implements CliDialect {
     if (host.runtime.arp.isEmpty) {
       return 'No ARP Entries Found';
     }
-    final nicIp = host.config.interfaces['FastEthernet0']?.ip?.toString() ?? '0.0.0.0';
+    final nicIp =
+        host.config.interfaces['FastEthernet0']?.ip?.toString() ?? '0.0.0.0';
     final b = StringBuffer();
     b.writeln('Interface: $nicIp --- 0x1');
     b.writeln('  Internet Address      Physical Address      Type');
@@ -122,7 +170,7 @@ class HostCliDialect implements CliDialect {
   }
 
   String _ping(List<String> tokens, TerminalSession session) {
-    if (tokens.length < 2) return 'Usage: ping <ip> [-n count]';
+    if (tokens.length < 2) return 'Usage: ping <ip|hostname> [-n count]';
     var count = 4;
     String? targetStr;
     for (var i = 1; i < tokens.length; i++) {
@@ -133,47 +181,45 @@ class HostCliDialect implements CliDialect {
         targetStr ??= tokens[i];
       }
     }
-    if (targetStr == null) return 'Usage: ping <ip> [-n count]';
-    final target = Ipv4Address.tryParse(targetStr);
-    if (target == null) {
-      return 'Ping request could not find host $targetStr. Please check the name and try again.';
-    }
+    if (targetStr == null) return 'Usage: ping <ip|hostname> [-n count]';
 
-    final pingJob = engine.startPing(
+    final hostJob = engine.startPingTarget(
       host.id,
-      target,
+      targetStr,
       count: count,
       iosStyle: false,
     );
     late final StreamSubscription<String> sub;
     final cliJob = CliJob(
       onCancel: () {
-        pingJob.cancel();
+        hostJob.cancel();
         sub.cancel();
       },
     );
     cliJob.emitLine('');
-    cliJob.emitLine('Pinging $target with 32 bytes of data:');
+    cliJob.emitLine('Pinging $targetStr with 32 bytes of data:');
     cliJob.emitLine('');
 
-    sub = pingJob.lineStream.listen(
+    sub = hostJob.lineStream.listen(
       (line) => cliJob.emitLine(line),
       onDone: () {
-        final r = pingJob.result;
-        final lossPct = r.sent == 0 ? 0 : ((r.lost * 100) ~/ r.sent);
-        cliJob.emitLine('');
-        cliJob.emitLine('Ping statistics for $target:');
-        cliJob.emitLine(
-          '    Packets: Sent = ${r.sent}, Received = ${r.received}, Lost = ${r.lost} ($lossPct% loss),',
-        );
-        final valid = r.rttsMs.whereType<int>().toList();
-        if (valid.isNotEmpty) {
-          valid.sort();
-          final avg = valid.reduce((a, b) => a + b) ~/ valid.length;
-          cliJob.emitLine('Approximate round trip times in milli-seconds:');
+        final r = hostJob.result;
+        if (hostJob.resolvedIp != null) {
+          final lossPct = r.sent == 0 ? 0 : ((r.lost * 100) ~/ r.sent);
+          cliJob.emitLine('');
+          cliJob.emitLine('Ping statistics for ${hostJob.resolvedIp}:');
           cliJob.emitLine(
-            '    Minimum = ${valid.first}ms, Maximum = ${valid.last}ms, Average = ${avg}ms',
+            '    Packets: Sent = ${r.sent}, Received = ${r.received}, Lost = ${r.lost} ($lossPct% loss),',
           );
+          final valid = r.rttsMs.whereType<int>().toList();
+          if (valid.isNotEmpty) {
+            valid.sort();
+            final avg = valid.reduce((a, b) => a + b) ~/ valid.length;
+            cliJob.emitLine('Approximate round trip times in milli-seconds:');
+            cliJob.emitLine(
+              '    Minimum = ${valid.first}ms, Maximum = ${valid.last}ms, Average = ${avg}ms',
+            );
+          }
         }
         cliJob.complete();
       },
@@ -183,28 +229,135 @@ class HostCliDialect implements CliDialect {
   }
 
   String _tracert(List<String> tokens, TerminalSession session) {
-    if (tokens.length < 2) return 'Usage: tracert <ip>';
-    final target = Ipv4Address.tryParse(tokens[1]);
-    if (target == null) {
-      return 'Unable to resolve target system name ${tokens[1]}.';
+    if (tokens.length < 2) return 'Usage: tracert <ip|hostname>';
+    final targetStr = tokens[1];
+    final direct = Ipv4Address.tryParse(targetStr);
+
+    void launchTrace(Ipv4Address target, CliJob cliJob) {
+      final traceJob = engine.startTraceroute(host.id, target);
+      cliJob.emitLine('');
+      cliJob.emitLine('Tracing route to $target over a maximum of 30 hops:');
+      cliJob.emitLine('');
+      traceJob.lineStream.listen(
+        (line) => cliJob.emitLine(line),
+        onDone: () {
+          cliJob.emitLine('');
+          cliJob.emitLine('Trace complete.');
+          cliJob.complete();
+        },
+      );
     }
-    final traceJob = engine.startTraceroute(host.id, target);
-    late final StreamSubscription<String> sub;
-    final cliJob = CliJob(
-      onCancel: () {
-        traceJob.cancel();
-        sub.cancel();
+
+    if (direct != null) {
+      final traceJob = engine.startTraceroute(host.id, direct);
+      late final StreamSubscription<String> sub;
+      final cliJob = CliJob(
+        onCancel: () {
+          traceJob.cancel();
+          sub.cancel();
+        },
+      );
+      cliJob.emitLine('');
+      cliJob.emitLine('Tracing route to $direct over a maximum of 30 hops:');
+      cliJob.emitLine('');
+      sub = traceJob.lineStream.listen(
+        (line) => cliJob.emitLine(line),
+        onDone: () {
+          cliJob.emitLine('');
+          cliJob.emitLine('Trace complete.');
+          cliJob.complete();
+        },
+      );
+      session.startJob(cliJob);
+      return '';
+    }
+
+    final dns = engine.startDnsLookup(host.id, targetStr);
+    final cliJob = CliJob(onCancel: dns.cancel);
+    dns.lineStream.listen(
+      (_) {},
+      onDone: () {
+        if (dns.resolvedIp == null) {
+          cliJob.emitLine('Unable to resolve target system name $targetStr.');
+          cliJob.complete();
+        } else {
+          launchTrace(dns.resolvedIp!, cliJob);
+        }
       },
     );
-    cliJob.emitLine('');
-    cliJob.emitLine('Tracing route to $target over a maximum of 30 hops:');
-    cliJob.emitLine('');
+    session.startJob(cliJob);
+    return '';
+  }
 
-    sub = traceJob.lineStream.listen(
-      (line) => cliJob.emitLine(line),
+  String _nslookup(List<String> tokens, TerminalSession session) {
+    if (tokens.length < 2) return 'Usage: nslookup <hostname>';
+    final query = tokens[1];
+    final dnsJob = engine.startDnsLookup(host.id, query);
+    final cliJob = CliJob(onCancel: dnsJob.cancel);
+    cliJob.emitLine(
+      'Server:  ${host.config.host?.dns?.toString() ?? 'UnKnown'}',
+    );
+    dnsJob.lineStream.listen(
+      (_) {},
       onDone: () {
-        cliJob.emitLine('');
-        cliJob.emitLine('Trace complete.');
+        if (dnsJob.resolvedIp != null) {
+          cliJob.emitLine('Name:    ${dnsJob.canonicalName ?? query}');
+          cliJob.emitLine('Address: ${dnsJob.resolvedIp}');
+          if (dnsJob.canonicalName != null) {
+            cliJob.emitLine('Aliases: $query');
+          }
+        } else {
+          cliJob.emitLine('*** Can\'t find $query: Non-existent domain');
+        }
+        cliJob.complete();
+      },
+    );
+    session.startJob(cliJob);
+    return '';
+  }
+
+  String _telnet(List<String> tokens, TerminalSession session) {
+    if (tokens.length < 2) return 'Usage: telnet <ip>';
+    final targetIp = Ipv4Address.tryParse(tokens[1]);
+    if (targetIp == null) return 'Invalid IPv4 address: ${tokens[1]}';
+
+    final probe = engine.startTelnetProbe(host.id, targetIp);
+    final cliJob = CliJob(onCancel: probe.cancel);
+    cliJob.emitLine('Trying $targetIp ...');
+    probe.lineStream.listen(
+      (_) {},
+      onDone: () {
+        if (!probe.connected || probe.targetDeviceId == null) {
+          cliJob.emitLine(probe.error ?? '% Connection timed out');
+          cliJob.complete();
+          return;
+        }
+        final targetDev = topology.devices[probe.targetDeviceId!];
+        if (targetDev == null) {
+          cliJob.emitLine('% Connection closed by foreign host');
+          cliJob.complete();
+          return;
+        }
+        final vty = targetDev.config.lines['vty 0 4'] ?? LineConfig();
+        if (vty.login && (vty.password == null || vty.password!.isEmpty)) {
+          cliJob.emitLine('Open');
+          cliJob.emitLine('Password required, but none set');
+          cliJob.emitLine('[Connection to $targetIp closed by foreign host]');
+          cliJob.complete();
+          return;
+        }
+        cliJob.emitLine('Open');
+        if (vty.login) {
+          cliJob.emitLine('');
+          cliJob.emitLine('User Access Verification');
+        }
+        _telnetDialect = CiscoIosDialect(
+          device: targetDev,
+          topology: topology,
+          engine: engine,
+          isTelnetSession: true,
+          requireVtyPassword: vty.login ? vty.password : null,
+        );
         cliJob.complete();
       },
     );
@@ -214,7 +367,17 @@ class HostCliDialect implements CliDialect {
 
   @override
   TabCompleteResult tabComplete(String input) {
-    const cmds = ['ipconfig', 'ping', 'tracert', 'arp', 'cls', 'help'];
+    if (_telnetDialect != null) return _telnetDialect!.tabComplete(input);
+    const cmds = [
+      'ipconfig',
+      'ping',
+      'tracert',
+      'nslookup',
+      'telnet',
+      'arp',
+      'cls',
+      'help',
+    ];
     final lower = input.trim().toLowerCase();
     final matches = cmds.where((c) => c.startsWith(lower)).toList();
     if (matches.length == 1) {
@@ -231,20 +394,26 @@ class HostCliDialect implements CliDialect {
   }
 
   @override
-  List<CliHelpItem> contextHelp(String input) => const [
-    CliHelpItem('ipconfig', 'Display IPv4 configuration'),
-    CliHelpItem('ping', 'Send ICMP echo requests'),
-    CliHelpItem('tracert', 'Trace route to destination'),
-    CliHelpItem('arp', 'Display or clear ARP table'),
-    CliHelpItem('cls', 'Clear screen'),
-  ];
+  List<CliHelpItem> contextHelp(String input) {
+    if (_telnetDialect != null) return _telnetDialect!.contextHelp(input);
+    return const [
+      CliHelpItem('ipconfig', 'Display or renew IPv4 configuration'),
+      CliHelpItem('ping', 'Send ICMP echo requests'),
+      CliHelpItem('tracert', 'Trace route to destination'),
+      CliHelpItem('nslookup', 'Resolve hostname via DNS'),
+      CliHelpItem('telnet', 'Open remote VTY session'),
+      CliHelpItem('arp', 'Display or clear ARP table'),
+    ];
+  }
 
   @override
-  void ctrlZ(TerminalSession session) {}
+  void ctrlZ(TerminalSession session) => _telnetDialect?.ctrlZ(session);
 
   @override
-  void ctrlC(TerminalSession session) {}
+  void ctrlC(TerminalSession session) => _telnetDialect?.ctrlC(session);
 
   @override
-  void reset() {}
+  void reset() {
+    _telnetDialect = null;
+  }
 }
