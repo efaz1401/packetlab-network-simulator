@@ -6,3 +6,4 @@ environment:
 
 workspace:
   - packages/sim_core
+  - packages/cli_framework
