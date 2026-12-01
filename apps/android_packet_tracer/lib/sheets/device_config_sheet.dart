@@ -222,13 +222,17 @@ class _DeviceConfigSheetState extends State<DeviceConfigSheet> {
                   const SizedBox(height: 8),
                   DropdownButtonFormField<String>(
                     initialValue: _selectedIface,
+                    isExpanded: true,
                     decoration: const InputDecoration(
                       border: OutlineInputBorder(),
                       isDense: true,
                     ),
                     items: [
                       for (final name in _ifaceNames)
-                        DropdownMenuItem(value: name, child: Text(name)),
+                        DropdownMenuItem(
+                          value: name,
+                          child: Text(name, overflow: TextOverflow.ellipsis),
+                        ),
                     ],
                     onChanged: (v) {
                       if (v == null) return;

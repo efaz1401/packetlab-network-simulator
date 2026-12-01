@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:sim_core/sim_core.dart';
 
+import 'app/about_dialog.dart';
 import 'canvas/topology_canvas.dart';
 import 'desktop/pc_desktop_sheet.dart';
 import 'labs/starter_labs_sheet.dart';
@@ -426,6 +427,8 @@ class _WorkspaceScreenState extends State<WorkspaceScreen>
           _controller,
           _controller.labTitle ?? 'Network_Lab',
         );
+      case 'about':
+        await showAptAboutDialog(context);
     }
   }
 
@@ -526,6 +529,8 @@ class _WorkspaceScreenState extends State<WorkspaceScreen>
                   PopupMenuItem(value: 'open', child: Text('Open .apt.json')),
                   PopupMenuItem(value: 'save', child: Text('Save .apt.json')),
                   PopupMenuItem(value: 'share', child: Text('Share .apt.json')),
+                  PopupMenuDivider(),
+                  PopupMenuItem(value: 'about', child: Text('About')),
                 ],
               ),
             ],
