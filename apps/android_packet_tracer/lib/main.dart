@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -14,6 +15,7 @@ import 'sheets/component_drawer_sheet.dart';
 import 'sheets/device_config_sheet.dart';
 import 'sheets/device_tables_sheet.dart';
 import 'sheets/port_picker_sheet.dart';
+import 'sheets/workspace_list_sheet.dart';
 import 'simulation/event_list_drawer.dart';
 import 'simulation/packet_animation_layer.dart';
 import 'simulation/pdu_inspector_sheet.dart';
@@ -26,40 +28,63 @@ void main() {
   runApp(const AndroidPacketTracerApp());
 }
 
-class AndroidPacketTracerApp extends StatelessWidget {
+class AndroidPacketTracerApp extends StatefulWidget {
   const AndroidPacketTracerApp({super.key});
+
+  @override
+  State<AndroidPacketTracerApp> createState() => _AndroidPacketTracerAppState();
+}
+
+class _AndroidPacketTracerAppState extends State<AndroidPacketTracerApp> {
+  final ValueNotifier<ThemeMode> _themeModeNotifier =
+      ValueNotifier<ThemeMode>(ThemeMode.system);
+
+  @override
+  void dispose() {
+    _themeModeNotifier.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
     const seedColor = Color(0xFF0077B6);
-    return MaterialApp(
-      title: 'Android Packet Tracer Beta',
-      debugShowCheckedModeBanner: false,
-      themeMode: ThemeMode.system,
-      theme: ThemeData(
-        useMaterial3: true,
-        colorScheme: ColorScheme.fromSeed(
-          seedColor: seedColor,
-          brightness: Brightness.light,
+    return ValueListenableBuilder<ThemeMode>(
+      valueListenable: _themeModeNotifier,
+      builder: (context, themeMode, _) => MaterialApp(
+        title: 'Android Packet Tracer Beta',
+        debugShowCheckedModeBanner: false,
+        themeMode: themeMode,
+        theme: ThemeData(
+          useMaterial3: true,
+          colorScheme: ColorScheme.fromSeed(
+            seedColor: seedColor,
+            brightness: Brightness.light,
+          ),
         ),
-      ),
-      darkTheme: ThemeData(
-        useMaterial3: true,
-        colorScheme: ColorScheme.fromSeed(
-          seedColor: seedColor,
-          brightness: Brightness.dark,
+        darkTheme: ThemeData(
+          useMaterial3: true,
+          colorScheme: ColorScheme.fromSeed(
+            seedColor: seedColor,
+            brightness: Brightness.dark,
+          ),
         ),
+        home: WorkspaceScreen(themeModeNotifier: _themeModeNotifier),
       ),
-      home: const WorkspaceScreen(),
     );
   }
 }
 
 class WorkspaceScreen extends StatefulWidget {
-  const WorkspaceScreen({super.key, this.controller, this.storageService});
+  const WorkspaceScreen({
+    super.key,
+    this.controller,
+    this.storageService,
+    this.themeModeNotifier,
+  });
 
   final WorkspaceController? controller;
   final LabStorageService? storageService;
+  final ValueNotifier<ThemeMode>? themeModeNotifier;
 
   @override
   State<WorkspaceScreen> createState() => _WorkspaceScreenState();
@@ -69,6 +94,8 @@ class _WorkspaceScreenState extends State<WorkspaceScreen>
     with WidgetsBindingObserver {
   late final WorkspaceController _controller;
   late final bool _ownsController;
+  late final ValueNotifier<ThemeMode> _themeModeNotifier;
+  late final bool _ownsThemeModeNotifier;
   LabStorageService? _storage;
   Timer? _autosaveTimer;
   bool _instructionsExpanded = false;
@@ -79,6 +106,9 @@ class _WorkspaceScreenState extends State<WorkspaceScreen>
     WidgetsBinding.instance.addObserver(this);
     _ownsController = widget.controller == null;
     _controller = widget.controller ?? WorkspaceController();
+    _ownsThemeModeNotifier = widget.themeModeNotifier == null;
+    _themeModeNotifier =
+        widget.themeModeNotifier ?? ValueNotifier<ThemeMode>(ThemeMode.system);
     _initStorage();
     _autosaveTimer = Timer.periodic(const Duration(seconds: 60), (_) {
       if (_controller.isDirty && _controller.topology.devices.isNotEmpty) {
@@ -95,13 +125,12 @@ class _WorkspaceScreenState extends State<WorkspaceScreen>
           await _storage!.hasAutosave()) {
         final raw = await _storage!.readAutosave();
         if (!mounted || raw == null) return;
+        final summary = _describeAutosave(raw);
         final restore = await showDialog<bool>(
           context: context,
           builder: (ctx) => AlertDialog(
             title: const Text('Restore Previous Lab?'),
-            content: const Text(
-              'An autosaved network topology was found from your last session.',
-            ),
+            content: Text(summary),
             actions: [
               TextButton(
                 onPressed: () => Navigator.of(ctx).pop(false),
@@ -126,6 +155,28 @@ class _WorkspaceScreenState extends State<WorkspaceScreen>
     }
   }
 
+  String _describeAutosave(String raw) {
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is Map) {
+        final rawTitle = decoded['title'];
+        final title = (rawTitle is String && rawTitle.trim().isNotEmpty)
+            ? rawTitle.trim()
+            : 'Autosaved Lab';
+        final devices = decoded['devices'];
+        if (devices is List) {
+          final count = devices.length;
+          final noun = count == 1 ? 'device' : 'devices';
+          return "Found '$title' ($count $noun) from your last session.";
+        }
+        return "Found '$title' from your last session.";
+      }
+    } catch (_) {
+      // Fall back to generic description when autosave payload is malformed.
+    }
+    return 'An autosaved network topology was found from your last session.';
+  }
+
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if ((state == AppLifecycleState.paused ||
@@ -143,13 +194,33 @@ class _WorkspaceScreenState extends State<WorkspaceScreen>
     if (_ownsController) {
       _controller.dispose();
     }
+    if (_ownsThemeModeNotifier) {
+      _themeModeNotifier.dispose();
+    }
     super.dispose();
   }
 
-  Future<void> _openComponentDrawer() async {
-    await showModalBottomSheet<void>(
+  Future<T?> _showAppBottomSheet<T>({
+    required WidgetBuilder builder,
+    bool showDragHandle = true,
+    Color? backgroundColor,
+  }) {
+    return showModalBottomSheet<T>(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
+      showDragHandle: showDragHandle,
+      backgroundColor: backgroundColor,
+      clipBehavior: Clip.antiAlias,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: builder,
+    );
+  }
+
+  Future<void> _openComponentDrawer() async {
+    await _showAppBottomSheet<void>(
       builder: (ctx) => ComponentDrawerSheet(
         controller: _controller,
         onPicked: () => Navigator.of(ctx).pop(),
@@ -159,8 +230,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen>
 
   Future<void> _handleStartWire(DeviceNode device) async {
     final cable = _controller.activeCableType;
-    final port = await showModalBottomSheet<String>(
-      context: context,
+    final port = await _showAppBottomSheet<String>(
       builder: (ctx) => PortPickerSheet(
         device: device,
         topology: _controller.topology,
@@ -191,8 +261,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen>
   }
 
   Future<void> _handleTapCable(Link link) async {
-    await showModalBottomSheet<void>(
-      context: context,
+    await _showAppBottomSheet<void>(
       builder: (ctx) => CableInspectSheet(
         link: link,
         topology: _controller.topology,
@@ -258,10 +327,9 @@ class _WorkspaceScreenState extends State<WorkspaceScreen>
   Future<void> _openCli(DeviceNode device) async {
     final isLandscape =
         MediaQuery.orientationOf(context) == Orientation.landscape;
-    await showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
+    await _showAppBottomSheet<void>(
+      showDragHandle: false,
+      backgroundColor: const Color(0xFF0D1117),
       builder: (_) => FractionallySizedBox(
         heightFactor: isLandscape ? 0.98 : 0.88,
         child: IosTerminalSheet(controller: _controller, device: device),
@@ -270,10 +338,8 @@ class _WorkspaceScreenState extends State<WorkspaceScreen>
   }
 
   Future<void> _openDesktop(DeviceNode device) async {
-    await showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
+    await _showAppBottomSheet<void>(
+      showDragHandle: false,
       builder: (_) => FractionallySizedBox(
         heightFactor: 0.85,
         child: PcDesktopSheet(controller: _controller, device: device),
@@ -301,10 +367,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen>
   }
 
   Future<void> _openConfig(DeviceNode device) async {
-    await showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
+    await _showAppBottomSheet<void>(
       builder: (_) => FractionallySizedBox(
         heightFactor: 0.85,
         child: DeviceConfigSheet(controller: _controller, device: device),
@@ -313,10 +376,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen>
   }
 
   Future<void> _openTables(DeviceNode device) async {
-    await showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
+    await _showAppBottomSheet<void>(
       builder: (_) => FractionallySizedBox(
         heightFactor: 0.8,
         child: DeviceTablesSheet(controller: _controller, device: device),
@@ -325,10 +385,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen>
   }
 
   Future<void> _openPduInspector(FrameEvent event) async {
-    await showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
+    await _showAppBottomSheet<void>(
       builder: (_) => FractionallySizedBox(
         heightFactor: 0.85,
         child: PduInspectorSheet(event: event),
@@ -337,10 +394,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen>
   }
 
   Future<void> _openEventList() async {
-    await showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
+    await _showAppBottomSheet<void>(
       builder: (_) => FractionallySizedBox(
         heightFactor: 0.78,
         child: EventListDrawer(
@@ -349,6 +403,42 @@ class _WorkspaceScreenState extends State<WorkspaceScreen>
         ),
       ),
     );
+  }
+
+  Future<void> _openWorkspaceList() async {
+    await _showAppBottomSheet<void>(
+      builder: (ctx) => FractionallySizedBox(
+        heightFactor: 0.78,
+        child: WorkspaceListSheet(
+          controller: _controller,
+          onSelectDevice: (_) => Navigator.of(ctx).pop(),
+        ),
+      ),
+    );
+  }
+
+  Future<bool> _confirmDiscardDirtyIfNeeded() async {
+    if (!_controller.isDirty) return true;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Discard Unsaved Changes?'),
+        content: const Text(
+          'Your current lab has unsaved changes. Discard them and continue?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Discard'),
+          ),
+        ],
+      ),
+    );
+    return confirmed == true;
   }
 
   Future<void> _saveLabDialog() async {
@@ -387,15 +477,13 @@ class _WorkspaceScreenState extends State<WorkspaceScreen>
   }
 
   Future<void> _openStarterLabs() async {
-    final assetPath = await showModalBottomSheet<String>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
+    final assetPath = await _showAppBottomSheet<String>(
       builder: (ctx) => StarterLabsSheet(
         onSelectAsset: (path) => Navigator.of(ctx).pop(path),
       ),
     );
     if (assetPath == null || !mounted) return;
+    if (!await _confirmDiscardDirtyIfNeeded() || !mounted) return;
     try {
       final raw = await rootBundle.loadString(assetPath);
       final loader = _storage ?? LabStorageService(Directory.systemTemp);
@@ -411,11 +499,45 @@ class _WorkspaceScreenState extends State<WorkspaceScreen>
     }
   }
 
+  void _cycleThemeMode() {
+    _themeModeNotifier.value = switch (_themeModeNotifier.value) {
+      ThemeMode.system => ThemeMode.light,
+      ThemeMode.light => ThemeMode.dark,
+      ThemeMode.dark => ThemeMode.system,
+    };
+  }
+
+  static (IconData, String) _themeMenuPresentation(ThemeMode mode) =>
+      switch (mode) {
+        ThemeMode.system => (Icons.brightness_auto_outlined, 'Theme: System'),
+        ThemeMode.light => (Icons.light_mode_outlined, 'Theme: Light'),
+        ThemeMode.dark => (Icons.dark_mode_outlined, 'Theme: Dark'),
+      };
+
+  static PopupMenuItem<String> _menuItem(
+    String value,
+    IconData icon,
+    String label,
+  ) =>
+      PopupMenuItem<String>(
+        value: value,
+        child: Row(
+          children: [
+            Icon(icon, size: 20),
+            const SizedBox(width: 12),
+            Flexible(child: Text(label)),
+          ],
+        ),
+      );
+
   Future<void> _handleMenuAction(String action) async {
     switch (action) {
       case 'starter_labs':
         await _openStarterLabs();
+      case 'workspace_list':
+        await _openWorkspaceList();
       case 'new':
+        if (!await _confirmDiscardDirtyIfNeeded() || !mounted) return;
         _controller.replaceTopology(Topology());
         await _storage?.clearAutosave();
       case 'open':
@@ -430,6 +552,8 @@ class _WorkspaceScreenState extends State<WorkspaceScreen>
           _controller,
           _controller.labTitle ?? 'Network_Lab',
         );
+      case 'theme':
+        _cycleThemeMode();
       case 'about':
         await showAptAboutDialog(context);
     }
@@ -496,13 +620,18 @@ class _WorkspaceScreenState extends State<WorkspaceScreen>
           child: Scaffold(
           appBar: AppBar(
             toolbarHeight: isLandscape ? 44 : null,
+            titleSpacing: 12,
             title: Text(
-              _controller.labTitle ?? 'Android Packet Tracer Beta',
+              _controller.labTitle ?? 'Packet Tracer Beta',
+              style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                fontWeight: FontWeight.w600,
+              ),
               overflow: TextOverflow.ellipsis,
             ),
             actions: [
               IconButton(
                 tooltip: 'Add Note',
+                visualDensity: VisualDensity.compact,
                 icon: Icon(
                   _controller.activeTool == WorkspaceTool.note
                       ? Icons.sticky_note_2
@@ -516,6 +645,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen>
               ),
               IconButton(
                 tooltip: 'Toggle Port Labels',
+                visualDensity: VisualDensity.compact,
                 icon: Icon(
                   _controller.showPortLabels
                       ? Icons.label
@@ -525,24 +655,40 @@ class _WorkspaceScreenState extends State<WorkspaceScreen>
               ),
               IconButton(
                 tooltip: 'Power Cycle Devices',
+                visualDensity: VisualDensity.compact,
                 icon: const Icon(Icons.restart_alt),
                 onPressed: _controller.powerCycleAll,
               ),
               PopupMenuButton<String>(
                 onSelected: _handleMenuAction,
-                itemBuilder: (_) => const [
-                  PopupMenuItem(
-                    value: 'starter_labs',
-                    child: Text('Starter Labs'),
-                  ),
-                  PopupMenuDivider(),
-                  PopupMenuItem(value: 'new', child: Text('New Lab')),
-                  PopupMenuItem(value: 'open', child: Text('Open .apt.json')),
-                  PopupMenuItem(value: 'save', child: Text('Save .apt.json')),
-                  PopupMenuItem(value: 'share', child: Text('Share .apt.json')),
-                  PopupMenuDivider(),
-                  PopupMenuItem(value: 'about', child: Text('About')),
-                ],
+                itemBuilder: (_) {
+                  final (themeIcon, themeLabel) =
+                      _themeMenuPresentation(_themeModeNotifier.value);
+                  return [
+                    _menuItem(
+                      'starter_labs',
+                      Icons.school_outlined,
+                      'Starter Labs',
+                    ),
+                    _menuItem(
+                      'workspace_list',
+                      Icons.list_alt_outlined,
+                      'Workspace List',
+                    ),
+                    const PopupMenuDivider(),
+                    _menuItem('new', Icons.note_add_outlined, 'New Lab'),
+                    _menuItem(
+                      'open',
+                      Icons.folder_open_outlined,
+                      'Open .apt.json',
+                    ),
+                    _menuItem('save', Icons.save_outlined, 'Save .apt.json'),
+                    _menuItem('share', Icons.share_outlined, 'Share .apt.json'),
+                    const PopupMenuDivider(),
+                    _menuItem('theme', themeIcon, themeLabel),
+                    _menuItem('about', Icons.info_outline, 'About'),
+                  ];
+                },
               ),
             ],
           ),
@@ -635,23 +781,33 @@ class _WorkspaceScreenState extends State<WorkspaceScreen>
                   ],
                 ),
               Expanded(
-                child: TopologyCanvas(
-                  controller: _controller,
-                  onOpenCli: _openCli,
-                  onOpenDesktop: _openDesktop,
-                  onOpenConfig: _openConfig,
-                  onOpenTables: _openTables,
-                  onStartWire: _handleStartWire,
-                  onTapCable: _handleTapCable,
-                  onDeleteDevice: _handleDeleteDevice,
-                  onTapNote: _handleTapNote,
-                  onSimplePduTap: _handleSimplePduTap,
-                  overlay: AnimatedPacketOverlay(
-                    envelopes: _controller.activeEnvelopes,
-                    generation: _controller.envelopeGeneration,
-                    playbackSpeed: _controller.playbackSpeed,
-                    onTapEnvelope: _openPduInspector,
-                  ),
+                child: Stack(
+                  children: [
+                    TopologyCanvas(
+                      controller: _controller,
+                      onOpenCli: _openCli,
+                      onOpenDesktop: _openDesktop,
+                      onOpenConfig: _openConfig,
+                      onOpenTables: _openTables,
+                      onStartWire: _handleStartWire,
+                      onTapCable: _handleTapCable,
+                      onDeleteDevice: _handleDeleteDevice,
+                      onTapNote: _handleTapNote,
+                      onSimplePduTap: _handleSimplePduTap,
+                      overlay: AnimatedPacketOverlay(
+                        envelopes: _controller.activeEnvelopes,
+                        generation: _controller.envelopeGeneration,
+                        playbackSpeed: _controller.playbackSpeed,
+                        onTapEnvelope: _openPduInspector,
+                      ),
+                    ),
+                    if (_controller.topology.devices.isEmpty)
+                      _EmptyWorkspaceOnboardingCard(
+                        isLandscape: isLandscape,
+                        onBrowseStarterLabs: _openStarterLabs,
+                        onAddFirstDevice: _openComponentDrawer,
+                      ),
+                  ],
                 ),
               ),
             ],
@@ -670,6 +826,102 @@ class _WorkspaceScreenState extends State<WorkspaceScreen>
         ),
         );
       },
+    );
+  }
+}
+
+class _EmptyWorkspaceOnboardingCard extends StatelessWidget {
+  const _EmptyWorkspaceOnboardingCard({
+    required this.isLandscape,
+    required this.onBrowseStarterLabs,
+    required this.onAddFirstDevice,
+  });
+
+  final bool isLandscape;
+  final VoidCallback onBrowseStarterLabs;
+  final VoidCallback onAddFirstDevice;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final textTheme = Theme.of(context).textTheme;
+
+    return Align(
+      alignment: Alignment.center,
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(16, 8, 16, isLandscape ? 12 : 68),
+        child: SingleChildScrollView(
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: isLandscape ? 460 : 340),
+            child: Card(
+              elevation: 2,
+              color: scheme.surfaceContainerLow.withValues(alpha: 0.96),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(20),
+                side: BorderSide(color: scheme.outlineVariant),
+              ),
+              child: Padding(
+                padding: EdgeInsets.symmetric(
+                  horizontal: isLandscape ? 20 : 22,
+                  vertical: isLandscape ? 14 : 20,
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Container(
+                      width: isLandscape ? 40 : 48,
+                      height: isLandscape ? 40 : 48,
+                      decoration: BoxDecoration(
+                        color: scheme.primaryContainer,
+                        shape: BoxShape.circle,
+                      ),
+                      child: Icon(
+                        Icons.hub_outlined,
+                        color: scheme.onPrimaryContainer,
+                        size: isLandscape ? 22 : 26,
+                      ),
+                    ),
+                    SizedBox(height: isLandscape ? 8 : 12),
+                    Text(
+                      'Start a Network Lab',
+                      textAlign: TextAlign.center,
+                      style: textTheme.titleMedium?.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      'Load a guided CCNA-style topology or place routers, switches, and PCs to build from scratch.',
+                      textAlign: TextAlign.center,
+                      style: textTheme.bodySmall?.copyWith(
+                        color: scheme.onSurfaceVariant,
+                      ),
+                    ),
+                    SizedBox(height: isLandscape ? 12 : 16),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      alignment: WrapAlignment.center,
+                      children: [
+                        FilledButton.icon(
+                          onPressed: onBrowseStarterLabs,
+                          icon: const Icon(Icons.school_outlined, size: 18),
+                          label: const Text('Browse Starter Labs'),
+                        ),
+                        FilledButton.tonalIcon(
+                          onPressed: onAddFirstDevice,
+                          icon: const Icon(Icons.add, size: 18),
+                          label: const Text('Add First Device'),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

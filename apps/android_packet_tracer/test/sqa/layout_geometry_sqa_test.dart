@@ -1,5 +1,6 @@
 import 'package:android_packet_tracer/canvas/topology_canvas.dart';
 import 'package:android_packet_tracer/main.dart';
+import 'package:android_packet_tracer/sheets/workspace_list_sheet.dart';
 import 'package:android_packet_tracer/simulation/simulation_bar.dart';
 import 'package:android_packet_tracer/state/workspace_controller.dart';
 import 'package:flutter/material.dart';
@@ -12,6 +13,7 @@ void main() {
     WorkspaceController ctrl,
     Size size, {
     double textScale = 1.0,
+    EdgeInsets padding = EdgeInsets.zero,
   }) async {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1.0;
@@ -19,6 +21,7 @@ void main() {
       MediaQuery(
         data: MediaQueryData(
           size: size,
+          padding: padding,
           textScaler: TextScaler.linear(textScale),
         ),
         child: MaterialApp(home: WorkspaceScreen(controller: ctrl)),
@@ -287,6 +290,12 @@ void main() {
       });
 
       for (final viewport in const [Size(360, 800), Size(800, 360)]) {
+        final emptyCtrl = WorkspaceController(startTicker: false);
+        await pumpWorkspace(tester, emptyCtrl, viewport, textScale: 1.4);
+        expect(tester.takeException(), isNull);
+        await tester.pumpWidget(const SizedBox.shrink());
+        emptyCtrl.dispose();
+
         final ctrl = WorkspaceController(startTicker: false);
         ctrl.addDeviceFromTemplate('cisco', 'cisco_2960', const Offset(180, 220));
         await pumpWorkspace(tester, ctrl, viewport, textScale: 1.4);
@@ -300,6 +309,298 @@ void main() {
         await tester.pumpWidget(const SizedBox.shrink());
         ctrl.dispose();
       }
+    },
+  );
+
+  testWidgets(
+    'component_drawer_respects_top_status_bar_safe_area',
+    (tester) async {
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      const viewport = Size(360, 800);
+      final ctrl = WorkspaceController(startTicker: false);
+      await pumpWorkspace(
+        tester,
+        ctrl,
+        viewport,
+        padding: const EdgeInsets.only(top: 48, bottom: 24),
+      );
+
+      await tester.tap(find.byType(FloatingActionButton));
+      await tester.pumpAndSettle();
+
+      final headerFinder = find.text('Add Device or Cable');
+      expect(headerFinder, findsOneWidget);
+      final headerRect = tester.getRect(headerFinder);
+      expect(
+        headerRect.top,
+        greaterThanOrEqualTo(48.0),
+        reason: 'Header $headerRect collides under 48dp Android status bar',
+      );
+
+      // 'Cables' filter chip must be immediately visible without horizontal scrolling.
+      expectInsideViewport(
+        tester,
+        find.text('Cables'),
+        viewport,
+        label: 'Cables filter chip',
+      );
+      expect(tester.takeException(), isNull);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      ctrl.dispose();
+    },
+  );
+
+  testWidgets(
+    'empty_workspace_shows_onboarding_cta_and_opens_starter_labs',
+    (tester) async {
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      const viewport = Size(360, 800);
+      final ctrl = WorkspaceController(startTicker: false);
+      await pumpWorkspace(tester, ctrl, viewport);
+
+      expect(find.text('Start a Network Lab'), findsOneWidget);
+      expect(find.text('Browse Starter Labs'), findsOneWidget);
+      expect(find.text('Add First Device'), findsOneWidget);
+
+      await tester.tap(find.text('Browse Starter Labs'));
+      await tester.pumpAndSettle();
+      expect(find.text('Starter Labs'), findsOneWidget);
+      expect(find.text('01 — Basic Switched LAN'), findsOneWidget);
+
+      await tester.tap(find.byTooltip('Close Starter Labs'));
+      await tester.pumpAndSettle();
+
+      ctrl.addDeviceFromTemplate('cisco', 'cisco_1941', const Offset(160, 200));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Start a Network Lab'), findsNothing);
+      expect(find.text('Browse Starter Labs'), findsNothing);
+      expect(find.text('Add First Device'), findsNothing);
+      expect(tester.takeException(), isNull);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      ctrl.dispose();
+    },
+  );
+
+  testWidgets(
+    'new_lab_and_starter_labs_prompt_before_discarding_dirty_topology',
+    (tester) async {
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      const viewport = Size(360, 800);
+      final ctrl = WorkspaceController(startTicker: false);
+      ctrl.addDeviceFromTemplate('cisco', 'cisco_1941', const Offset(160, 200));
+      expect(ctrl.isDirty, isTrue);
+      await pumpWorkspace(tester, ctrl, viewport);
+
+      // New Lab shows Cancel/Discard confirmation and preserves devices on Cancel.
+      await tester.tap(find.byType(PopupMenuButton<String>));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('New Lab'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Discard'), findsOneWidget);
+      expect(find.text('Cancel'), findsOneWidget);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(ctrl.topology.devices.length, 1);
+
+      // Starter Labs also prompts before discarding a dirty topology.
+      await tester.tap(find.byType(PopupMenuButton<String>));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Starter Labs'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('01 — Basic Switched LAN'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Discard'), findsOneWidget);
+      expect(find.text('Cancel'), findsOneWidget);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(ctrl.topology.devices.length, 1);
+
+      // Confirming Discard on New Lab clears the dirty topology cleanly.
+      await tester.tap(find.byType(PopupMenuButton<String>));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('New Lab'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Discard'));
+      await tester.pumpAndSettle();
+
+      expect(ctrl.topology.devices, isEmpty);
+      expect(ctrl.isDirty, isFalse);
+      expect(tester.takeException(), isNull);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      ctrl.dispose();
+    },
+  );
+
+  testWidgets(
+    'workspace_list_sheet_shows_devices_and_links',
+    (tester) async {
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      const viewport = Size(360, 800);
+      final ctrl = WorkspaceController(startTicker: false);
+      final r0 = ctrl.addDeviceFromTemplate(
+        'cisco',
+        'cisco_1941',
+        const Offset(120, 180),
+      );
+      r0.config.interfaces['GigabitEthernet0/0']!
+        ..ip = Ipv4Address.parse('10.1.1.1')
+        ..mask = SubnetMask.parse('255.255.255.0')
+        ..adminUp = true;
+      final pc0 = ctrl.addDeviceFromTemplate(
+        'cisco',
+        'generic_pc',
+        const Offset(280, 180),
+      );
+      pc0.config.interfaces['FastEthernet0']!
+        ..ip = Ipv4Address.parse('10.1.1.2')
+        ..mask = SubnetMask.parse('255.255.255.0')
+        ..adminUp = true;
+      ctrl.connectPorts(
+        PortRef(r0.id, 'GigabitEthernet0/0'),
+        PortRef(pc0.id, 'FastEthernet0'),
+        CableType.copperCross,
+      );
+      ctrl.selectDevice(null);
+
+      await pumpWorkspace(tester, ctrl, viewport);
+
+      await tester.tap(find.byType(PopupMenuButton<String>));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Workspace List'));
+      await tester.pumpAndSettle();
+
+      final sheetFinder = find.byType(WorkspaceListSheet);
+      expect(sheetFinder, findsOneWidget);
+      expect(find.text('Workspace List'), findsOneWidget);
+      expect(
+        find.descendant(of: sheetFinder, matching: find.text('Router0')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: sheetFinder, matching: find.text('PC0')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: sheetFinder, matching: find.textContaining('Cisco 1941')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: sheetFinder, matching: find.textContaining('10.1.1.1')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: sheetFinder, matching: find.textContaining('10.1.1.2')),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.text('Links'));
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(of: sheetFinder, matching: find.textContaining('Router0')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: sheetFinder, matching: find.textContaining('PC0')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: sheetFinder,
+          matching: find.textContaining('Copper Cross-Over'),
+        ),
+        findsOneWidget,
+      );
+
+      // Tapping a device in Devices tab selects it and dismisses the sheet.
+      await tester.tap(
+        find.descendant(of: sheetFinder, matching: find.text('Devices')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.descendant(of: sheetFinder, matching: find.text('PC0')),
+      );
+      await tester.pumpAndSettle();
+
+      expect(ctrl.selectedDeviceId, pc0.id);
+      expect(find.byType(WorkspaceListSheet), findsNothing);
+      expect(tester.takeException(), isNull);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      ctrl.dispose();
+    },
+  );
+
+  testWidgets(
+    'theme_toggle_cycles_system_light_dark_and_appbar_title_fits_360dp',
+    (tester) async {
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      const viewport = Size(360, 800);
+      tester.view.physicalSize = viewport;
+      tester.view.devicePixelRatio = 1.0;
+
+      await tester.pumpWidget(
+        const MediaQuery(
+          data: MediaQueryData(size: viewport),
+          child: AndroidPacketTracerApp(),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // AppBar title is concise and does not truncate with ellipsis.
+      expect(find.text('Packet Tracer Beta'), findsOneWidget);
+      var app = tester.widget<MaterialApp>(find.byType(MaterialApp));
+      expect(app.themeMode, ThemeMode.system);
+
+      // Cycle System -> Light -> Dark -> System via overflow menu.
+      await tester.tap(find.byType(PopupMenuButton<String>));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Theme: System'));
+      await tester.pumpAndSettle();
+      app = tester.widget<MaterialApp>(find.byType(MaterialApp));
+      expect(app.themeMode, ThemeMode.light);
+
+      await tester.tap(find.byType(PopupMenuButton<String>));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Theme: Light'));
+      await tester.pumpAndSettle();
+      app = tester.widget<MaterialApp>(find.byType(MaterialApp));
+      expect(app.themeMode, ThemeMode.dark);
+
+      await tester.tap(find.byType(PopupMenuButton<String>));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Theme: Dark'));
+      await tester.pumpAndSettle();
+      app = tester.widget<MaterialApp>(find.byType(MaterialApp));
+      expect(app.themeMode, ThemeMode.system);
+
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
     },
   );
 }

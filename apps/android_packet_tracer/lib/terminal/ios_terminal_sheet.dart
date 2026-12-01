@@ -180,8 +180,12 @@ class _IosTerminalSheetState extends State<IosTerminalSheet> {
         final compact = usableHeight < 210.0;
         return Padding(
           padding: EdgeInsets.only(bottom: effectiveBottom),
-          child: Container(
+          child: Material(
             color: const Color(0xFF0D1117),
+            borderRadius: widget.embedded
+                ? BorderRadius.zero
+                : const BorderRadius.vertical(top: Radius.circular(20)),
+            clipBehavior: Clip.antiAlias,
             child: SafeArea(
               top: !widget.embedded,
               child: Column(

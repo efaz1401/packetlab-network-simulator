@@ -18,9 +18,11 @@ class CableInspectSheet extends StatelessWidget {
   Widget build(BuildContext context) {
     final lightA = topology.linkLight(link.a);
     final lightB = topology.linkLight(link.b);
+    final devAName = topology.devices[link.a.deviceId]?.displayName ?? link.a.deviceId;
+    final devBName = topology.devices[link.b.deviceId]?.displayName ?? link.b.deviceId;
     return SafeArea(
       child: Padding(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -32,14 +34,14 @@ class CableInspectSheet extends StatelessWidget {
             const SizedBox(height: 12),
             ListTile(
               leading: _lightDot(lightA),
-              title: Text('${link.a.deviceId} : ${link.a.port}'),
+              title: Text('$devAName : ${link.a.port}'),
               subtitle: Text(
                 'Status: ${lightA.name}${link.dce == link.a ? ' (DCE)' : ''}',
               ),
             ),
             ListTile(
               leading: _lightDot(lightB),
-              title: Text('${link.b.deviceId} : ${link.b.port}'),
+              title: Text('$devBName : ${link.b.port}'),
               subtitle: Text(
                 'Status: ${lightB.name}${link.dce == link.b ? ' (DCE)' : ''}',
               ),

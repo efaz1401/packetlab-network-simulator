@@ -38,54 +38,59 @@ class _PcDesktopSheetState extends State<PcDesktopSheet> {
 
   @override
   Widget build(BuildContext context) {
-    return SafeArea(
-      child: Column(
-        children: [
-          AppBar(
-            automaticallyImplyLeading: false,
-            leading: _activeApp == _PcDesktopApp.home
-                ? null
-                : IconButton(
-                    tooltip: 'Back to Desktop',
-                    icon: const Icon(Icons.arrow_back),
-                    onPressed: () =>
-                        setState(() => _activeApp = _PcDesktopApp.home),
-                  ),
-            title: Text('${widget.device.displayName} — ${_appTitle(_activeApp)}'),
-            actions: [
-              IconButton(
-                tooltip: 'Close Desktop',
-                icon: const Icon(Icons.close),
-                onPressed: () => Navigator.of(context).maybePop(),
-              ),
-            ],
-          ),
-          Expanded(
-            child: switch (_activeApp) {
-              _PcDesktopApp.home => _buildHomeGrid(),
-              _PcDesktopApp.ipConfig => _IpConfigView(
-                controller: widget.controller,
-                device: widget.device,
-              ),
-              _PcDesktopApp.commandPrompt => _HostPromptView(
-                controller: widget.controller,
-                device: widget.device,
-              ),
-              _PcDesktopApp.webBrowser => _WebBrowserView(
-                controller: widget.controller,
-                device: widget.device,
-              ),
-              _PcDesktopApp.consoleTerminal => _ConsoleTerminalView(
-                controller: widget.controller,
-                device: widget.device,
-              ),
-              _PcDesktopApp.serverServices => ServerServicesSheet(
-                controller: widget.controller,
-                device: widget.device,
-              ),
-            },
-          ),
-        ],
+    return Material(
+      borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
+      clipBehavior: Clip.antiAlias,
+      child: SafeArea(
+        child: Column(
+          children: [
+            AppBar(
+              primary: false,
+              automaticallyImplyLeading: false,
+              leading: _activeApp == _PcDesktopApp.home
+                  ? null
+                  : IconButton(
+                      tooltip: 'Back to Desktop',
+                      icon: const Icon(Icons.arrow_back),
+                      onPressed: () =>
+                          setState(() => _activeApp = _PcDesktopApp.home),
+                    ),
+              title: Text('${widget.device.displayName} — ${_appTitle(_activeApp)}'),
+              actions: [
+                IconButton(
+                  tooltip: 'Close Desktop',
+                  icon: const Icon(Icons.close),
+                  onPressed: () => Navigator.of(context).maybePop(),
+                ),
+              ],
+            ),
+            Expanded(
+              child: switch (_activeApp) {
+                _PcDesktopApp.home => _buildHomeGrid(),
+                _PcDesktopApp.ipConfig => _IpConfigView(
+                  controller: widget.controller,
+                  device: widget.device,
+                ),
+                _PcDesktopApp.commandPrompt => _HostPromptView(
+                  controller: widget.controller,
+                  device: widget.device,
+                ),
+                _PcDesktopApp.webBrowser => _WebBrowserView(
+                  controller: widget.controller,
+                  device: widget.device,
+                ),
+                _PcDesktopApp.consoleTerminal => _ConsoleTerminalView(
+                  controller: widget.controller,
+                  device: widget.device,
+                ),
+                _PcDesktopApp.serverServices => ServerServicesSheet(
+                  controller: widget.controller,
+                  device: widget.device,
+                ),
+              },
+            ),
+          ],
+        ),
       ),
     );
   }

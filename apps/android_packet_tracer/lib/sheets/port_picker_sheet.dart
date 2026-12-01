@@ -24,7 +24,7 @@ class PortPickerSheet extends StatelessWidget {
 
     return SafeArea(
       child: Padding(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -34,43 +34,49 @@ class PortPickerSheet extends StatelessWidget {
               style: Theme.of(context).textTheme.titleMedium,
             ),
             const SizedBox(height: 8),
-            Flexible(
-              child: ListView.builder(
-                shrinkWrap: true,
-                itemCount: compatiblePorts.length,
-                itemBuilder: (context, idx) {
-                  final port = compatiblePorts[idx];
-                  final ref = PortRef(device.id, port.name);
-                  final existing = topology.linkAt(ref);
-                  final occupied = existing != null;
-                  final peerText = occupied
-                      ? 'In use (${existing.otherEnd(ref)})'
-                      : port.media.name.toUpperCase();
+            if (compatiblePorts.isEmpty)
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 16),
+                child: Text('No compatible ports on this device.'),
+              )
+            else
+              Flexible(
+                child: ListView.builder(
+                  shrinkWrap: true,
+                  itemCount: compatiblePorts.length,
+                  itemBuilder: (context, idx) {
+                    final port = compatiblePorts[idx];
+                    final ref = PortRef(device.id, port.name);
+                    final existing = topology.linkAt(ref);
+                    final occupied = existing != null;
+                    final peerText = occupied
+                        ? 'In use (${existing.otherEnd(ref)})'
+                        : port.media.name.toUpperCase();
 
-                  return ListTile(
-                    enabled: !occupied,
-                    leading: Icon(
-                      port.media == PortMedia.serial
-                          ? Icons.bolt
-                          : (port.media == PortMedia.console
-                                ? Icons.settings_input_hdmi
-                                : Icons.settings_ethernet),
-                    ),
-                    title: Text(port.name),
-                    subtitle: Text(peerText),
-                    onTap: occupied
-                        ? null
-                        : () {
-                            if (onSelected != null) {
-                              onSelected!(port.name);
-                            } else {
-                              Navigator.of(context).pop(port.name);
-                            }
-                          },
-                  );
-                },
+                    return ListTile(
+                      enabled: !occupied,
+                      leading: Icon(
+                        port.media == PortMedia.serial
+                            ? Icons.bolt
+                            : (port.media == PortMedia.console
+                                  ? Icons.settings_input_hdmi
+                                  : Icons.settings_ethernet),
+                      ),
+                      title: Text(port.name),
+                      subtitle: Text(peerText),
+                      onTap: occupied
+                          ? null
+                          : () {
+                              if (onSelected != null) {
+                                onSelected!(port.name);
+                              } else {
+                                Navigator.of(context).pop(port.name);
+                              }
+                            },
+                    );
+                  },
+                ),
               ),
-            ),
           ],
         ),
       ),

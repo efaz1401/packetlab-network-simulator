@@ -10,11 +10,22 @@ class DeviceRoleIcon extends StatelessWidget {
     required this.role,
     this.size = 44,
     this.selected = false,
+    this.modelBadge,
   });
 
   final DeviceRole role;
   final double size;
   final bool selected;
+  final String? modelBadge;
+
+  /// Returns a compact model badge (`1941`, `2911`, `2960`, `3560`) when applicable.
+  static String? badgeForModel(String modelId) => switch (modelId) {
+    'cisco_1941' => '1941',
+    'cisco_2911' => '2911',
+    'cisco_2960' => '2960',
+    'cisco_3560' => '3560',
+    _ => null,
+  };
 
   @override
   Widget build(BuildContext context) {
@@ -28,6 +39,7 @@ class DeviceRoleIcon extends StatelessWidget {
           primary: selected ? scheme.primary : _roleColor(role, scheme),
           onPrimary: Colors.white,
           outline: selected ? scheme.tertiary : scheme.outlineVariant,
+          modelBadge: modelBadge,
         ),
       ),
     );
@@ -49,12 +61,14 @@ class _DeviceIconPainter extends CustomPainter {
     required this.primary,
     required this.onPrimary,
     required this.outline,
+    this.modelBadge,
   });
 
   final DeviceRole role;
   final Color primary;
   final Color onPrimary;
   final Color outline;
+  final String? modelBadge;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -135,9 +149,48 @@ class _DeviceIconPainter extends CustomPainter {
         canvas.drawRRect(box, stroke);
         canvas.drawLine(Offset(w * 0.22, h * 0.5), Offset(w * 0.78, h * 0.5), glyph);
     }
+
+    if (modelBadge != null && modelBadge!.isNotEmpty) {
+      final tp = TextPainter(
+        text: TextSpan(
+          text: modelBadge,
+          style: TextStyle(
+            fontSize: (w * 0.23).clamp(7.0, 10.5),
+            fontWeight: FontWeight.w800,
+            color: Colors.white,
+            letterSpacing: -0.2,
+            height: 1.0,
+          ),
+        ),
+        textDirection: TextDirection.ltr,
+      )..layout();
+      final padX = (w * 0.08).clamp(2.5, 4.0);
+      final padY = (h * 0.05).clamp(1.5, 3.0);
+      final pillW = math.min(w, tp.width + padX * 2);
+      final pillH = math.min(h, tp.height + padY * 2);
+      final pill = RRect.fromRectAndRadius(
+        Rect.fromLTWH(w - pillW, h - pillH, pillW, pillH),
+        const Radius.circular(4),
+      );
+      canvas.drawRRect(pill, Paint()..color = const Color(0xEB0F172A));
+      canvas.drawRRect(
+        pill,
+        Paint()
+          ..color = Colors.white70
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 0.8,
+      );
+      tp.paint(
+        canvas,
+        Offset(w - pillW + (pillW - tp.width) / 2, h - pillH + (pillH - tp.height) / 2),
+      );
+    }
   }
 
   @override
   bool shouldRepaint(_DeviceIconPainter old) =>
-      old.role != role || old.primary != primary || old.outline != outline;
+      old.role != role ||
+      old.primary != primary ||
+      old.outline != outline ||
+      old.modelBadge != modelBadge;
 }

@@ -27,11 +27,11 @@ class _ComponentDrawerSheetState extends State<ComponentDrawerSheet> {
 
   static const _categories = [
     'All',
+    'Cables',
     'Routers',
     'Switches',
     'End Devices',
     'Hubs',
-    'Cables',
   ];
 
   static const _cables = [
@@ -77,7 +77,7 @@ class _ComponentDrawerSheetState extends State<ComponentDrawerSheet> {
 
     return SafeArea(
       child: Padding(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -121,7 +121,11 @@ class _ComponentDrawerSheetState extends State<ComponentDrawerSheet> {
                 children: [
                   for (final tmpl in templates)
                     ListTile(
-                      leading: DeviceRoleIcon(role: tmpl.role, size: 36),
+                      leading: DeviceRoleIcon(
+                        role: tmpl.role,
+                        size: 36,
+                        modelBadge: DeviceRoleIcon.badgeForModel(tmpl.id),
+                      ),
                       title: Text(tmpl.displayName),
                       subtitle: Text(
                         tmpl.description,
@@ -151,7 +155,7 @@ class _ComponentDrawerSheetState extends State<ComponentDrawerSheet> {
                     ),
                     for (final cable in filteredCables)
                       ListTile(
-                        leading: const Icon(Icons.cable),
+                        leading: _CableGlyph(cableType: cable.$1, size: 36),
                         title: Text(cable.$2),
                         subtitle: Text(cable.$3),
                         onTap: () {
@@ -171,4 +175,114 @@ class _ComponentDrawerSheetState extends State<ComponentDrawerSheet> {
       ),
     );
   }
+}
+
+class _CableGlyph extends StatelessWidget {
+  const _CableGlyph({required this.cableType, this.size = 36});
+
+  final CableType cableType;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(
+        color: scheme.surfaceContainerHighest,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: scheme.outlineVariant),
+      ),
+      child: CustomPaint(
+        painter: _CableGlyphPainter(
+          cableType: cableType,
+          neutralColor: scheme.onSurface,
+        ),
+      ),
+    );
+  }
+}
+
+class _CableGlyphPainter extends CustomPainter {
+  _CableGlyphPainter({
+    required this.cableType,
+    required this.neutralColor,
+  });
+
+  final CableType cableType;
+  final Color neutralColor;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width;
+    final h = size.height;
+
+    switch (cableType) {
+      case CableType.autoChoose:
+        // Amber lightning bolt
+        final bolt = Path()
+          ..moveTo(w * 0.56, h * 0.16)
+          ..lineTo(w * 0.30, h * 0.54)
+          ..lineTo(w * 0.49, h * 0.54)
+          ..lineTo(w * 0.43, h * 0.84)
+          ..lineTo(w * 0.70, h * 0.46)
+          ..lineTo(w * 0.51, h * 0.46)
+          ..close();
+        canvas.drawPath(bolt, Paint()..color = const Color(0xFFF59E0B));
+
+      case CableType.copperStraight:
+        final paint = Paint()
+          ..color = neutralColor
+          ..strokeWidth = 2.6
+          ..strokeCap = StrokeCap.round;
+        canvas.drawLine(Offset(w * 0.18, h * 0.72), Offset(w * 0.82, h * 0.28), paint);
+        canvas.drawCircle(Offset(w * 0.18, h * 0.72), 2.3, Paint()..color = neutralColor);
+        canvas.drawCircle(Offset(w * 0.82, h * 0.28), 2.3, Paint()..color = neutralColor);
+
+      case CableType.copperCross:
+        final paint = Paint()
+          ..color = neutralColor
+          ..strokeWidth = 2.5
+          ..strokeCap = StrokeCap.round;
+        final p1 = Offset(w * 0.18, h * 0.72);
+        final p2 = Offset(w * 0.82, h * 0.28);
+        const segs = 4;
+        for (var i = 0; i < segs; i++) {
+          final t1 = i / segs;
+          final t2 = (i + 0.55) / segs;
+          canvas.drawLine(Offset.lerp(p1, p2, t1)!, Offset.lerp(p1, p2, t2)!, paint);
+        }
+
+      case CableType.serialDce:
+      case CableType.serialDte:
+        final paint = Paint()
+          ..color = const Color(0xFFD32F2F)
+          ..strokeWidth = 2.5
+          ..style = PaintingStyle.stroke
+          ..strokeCap = StrokeCap.round
+          ..strokeJoin = StrokeJoin.round;
+        final path = Path()
+          ..moveTo(w * 0.16, h * 0.68)
+          ..lineTo(w * 0.42, h * 0.40)
+          ..lineTo(w * 0.58, h * 0.60)
+          ..lineTo(w * 0.84, h * 0.32);
+        canvas.drawPath(path, paint);
+
+      case CableType.console:
+        final paint = Paint()
+          ..color = const Color(0xFF29B6F6)
+          ..strokeWidth = 2.6
+          ..style = PaintingStyle.stroke
+          ..strokeCap = StrokeCap.round;
+        final path = Path()
+          ..moveTo(w * 0.18, h * 0.68)
+          ..cubicTo(w * 0.34, h * 0.22, w * 0.66, h * 0.78, w * 0.82, h * 0.32);
+        canvas.drawPath(path, paint);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_CableGlyphPainter old) =>
+      old.cableType != cableType || old.neutralColor != neutralColor;
 }
