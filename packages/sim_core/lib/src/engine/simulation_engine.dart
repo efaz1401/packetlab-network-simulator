@@ -54,6 +54,7 @@ final class SimulationEngine {
   final Map<String, _ScheduledEvent> _timers = <String, _ScheduledEvent>{};
   final Map<String, DeviceStack> _stacks = <String, DeviceStack>{};
   final List<FrameEvent> _historyLog = <FrameEvent>[];
+  List<FrameEvent>? _stepCollector;
   final List<SimplePduStatus> simplePdus = <SimplePduStatus>[];
   final Set<ProtocolType> visibleFilters = Set<ProtocolType>.of(ProtocolType.values);
 
@@ -249,9 +250,23 @@ final class SimulationEngine {
       if (_cursorIndex > 0) _cursorIndex--;
     }
     _historyLog.add(evt);
+    _stepCollector?.add(evt);
     _cursorIndex = _historyLog.length - 1;
     return evt;
   }
+
+  /// Convenience helper for testing ring-buffer capacity and UI event drawers.
+  FrameEvent recordTestEvent(
+    ProtocolType protocol,
+    String lastDeviceId,
+    String atDeviceId,
+  ) =>
+      recordFrameEvent(
+        protocol: protocol,
+        lastDeviceId: lastDeviceId,
+        atDeviceId: atDeviceId,
+        ingressPortName: null,
+      );
 
   /// Advances virtual clock by [deltaMs], draining all scheduled events up to `clockMs + deltaMs`.
   void tick(int deltaMs) {
@@ -333,22 +348,24 @@ final class SimulationEngine {
       }
       if (_queue.isEmpty) break;
       final batchTs = _queue.first.timestampMs;
-      final startLen = _historyLog.length;
-      while (_queue.isNotEmpty && _queue.first.timestampMs == batchTs) {
-        final ev = _queue.removeFirst();
-        if (ev.cancelled) continue;
-        _clockMs = ev.timestampMs;
-        processed++;
-        if (processed > SimConstants.maxEventsPerStep) {
-          _drainNonTimerEvents();
-          throw SimulationOverloadException(processed);
+      final collected = <FrameEvent>[];
+      _stepCollector = collected;
+      try {
+        while (_queue.isNotEmpty && _queue.first.timestampMs == batchTs) {
+          final ev = _queue.removeFirst();
+          if (ev.cancelled) continue;
+          _clockMs = ev.timestampMs;
+          processed++;
+          if (processed > SimConstants.maxEventsPerStep) {
+            _drainNonTimerEvents();
+            throw SimulationOverloadException(processed);
+          }
+          ev.action();
         }
-        ev.action();
+      } finally {
+        _stepCollector = null;
       }
-      final added = _historyLog.length > startLen
-          ? _historyLog.sublist(startLen)
-          : const <FrameEvent>[];
-      final visible = added.where((e) => visibleFilters.contains(e.protocol)).toList();
+      final visible = collected.where((e) => visibleFilters.contains(e.protocol)).toList();
       if (visible.isNotEmpty) {
         notifyChanged();
         return visible;

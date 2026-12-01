@@ -269,7 +269,27 @@ final class ArpModule implements ProtocolModule {
           payload: pkt,
           dot1qVlanId: pending.dot1qVlanId,
         );
-        _emitEthernet(dev, ifaceName, outFrame, engine);
+        final outLayers = <OsiLayerStep>[
+          OsiLayerStep(
+            layerNumber: 3,
+            summary: 'Queued ${pkt.protocolType.name.toUpperCase()} Packet Released',
+            details: ['ARP resolved ${arp.senderIp} -> ${arp.senderMac.toCiscoString()}. Dequeuing packet.'],
+            action: OsiAction.queue,
+          ),
+          OsiLayerStep(
+            layerNumber: 2,
+            summary: 'Ethernet II Header ${myMac.toCiscoString()} >> ${arp.senderMac.toCiscoString()}',
+            details: ['Encapsulating dequeued packet into Ethernet II frame.'],
+            action: OsiAction.encapsulate,
+          ),
+          OsiLayerStep(
+            layerNumber: 1,
+            summary: 'Port $physPort',
+            details: ['Transmitting frame out $physPort.'],
+            action: OsiAction.transmit,
+          ),
+        ];
+        _emitEthernet(dev, ifaceName, outFrame, engine, outLayers: outLayers);
       }
     }
   }

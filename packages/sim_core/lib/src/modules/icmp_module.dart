@@ -71,10 +71,8 @@ final class IcmpModule implements ProtocolModule {
         lastDeviceId: peerId,
         atDeviceId: dev.id,
         ingressPortName: physPort,
-        egressPortNames: [physPort],
         inboundFrame: frame,
         inLayers: inLayers,
-        outLayers: outLayers,
       );
       engine.stackFor(dev.id).ipv4!.sendPacket(
             dev,
@@ -84,6 +82,7 @@ final class IcmpModule implements ProtocolModule {
                 : ipv4.dstIp,
             protocol: 1,
             payload: reply,
+            upperOutLayers: outLayers,
             engine: engine,
           );
       return;
