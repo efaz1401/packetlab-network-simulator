@@ -1,0 +1,27 @@
+name: android_packet_tracer
+description: "Offline-first Android network simulator inspired by Cisco Packet Tracer."
+publish_to: 'none'
+version: 0.1.0+1
+resolution: workspace
+
+environment:
+  sdk: ^3.12.0
+
+dependencies:
+  flutter:
+    sdk: flutter
+  cupertino_icons: ^1.0.8
+  sim_core:
+    path: ../../packages/sim_core
+  cli_framework:
+    path: ../../packages/cli_framework
+  vendor_cisco:
+    path: ../../packages/vendor_cisco
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true

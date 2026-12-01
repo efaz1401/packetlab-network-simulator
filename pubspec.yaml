@@ -8,3 +8,4 @@ workspace:
   - packages/sim_core
   - packages/cli_framework
   - packages/vendor_cisco
+  - apps/android_packet_tracer
