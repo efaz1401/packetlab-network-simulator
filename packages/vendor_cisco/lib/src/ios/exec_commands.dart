@@ -275,6 +275,11 @@ class CiscoExecCommands {
       help: 'Interface status and configuration',
       handler: (_, _) => showInterfaces(d.device, null),
       children: [
+        CommandNode.keyword(
+          'trunk',
+          help: 'Show interface trunking information',
+          handler: (_, _) => showInterfacesTrunk(d.device),
+        ),
         CommandNode.rest(
           'ifSpec',
           help: 'Specific interface',
@@ -288,6 +293,34 @@ class CiscoExecCommands {
             }
             return showInterfaces(d.device, resolved);
           },
+        ),
+      ],
+    ),
+    CommandNode.keyword(
+      'vlan',
+      help: 'VTP VLAN status',
+      handler: (_, _) => showVlanBrief(d.device),
+      children: [
+        CommandNode.keyword(
+          'brief',
+          help: 'VTP all VLAN status in brief',
+          handler: (_, _) => showVlanBrief(d.device),
+        ),
+      ],
+    ),
+    CommandNode.keyword(
+      'spanning-tree',
+      help: 'Spanning tree topology',
+      handler: (_, _) => showSpanningTree(d.device),
+    ),
+    CommandNode.keyword(
+      'cdp',
+      help: 'CDP information',
+      children: [
+        CommandNode.keyword(
+          'neighbors',
+          help: 'CDP neighbor entries',
+          handler: (_, _) => showCdpNeighbors(d.device, d.topology, d.engine.clockMs),
         ),
       ],
     ),
@@ -604,6 +637,162 @@ class CiscoExecCommands {
         '${e.mac.toCiscoString().padRight(18)}'
         '${type.padRight(12)}'
         '${CiscoInterfaceParser.abbreviate(e.portName)}',
+      );
+    }
+    return b.toString().trimRight();
+  }
+
+  static String showVlanBrief(DeviceNode device) {
+    final b = StringBuffer();
+    b.writeln('VLAN Name                             Status    Ports');
+    b.writeln('---- -------------------------------- --------- -------------------------------');
+    final ids = device.config.vlans.keys.toList()..sort();
+    for (final vid in ids) {
+      final name = device.config.vlans[vid]!;
+      final memberPorts = <String>[];
+      for (final p in device.ports) {
+        if (p.media != PortMedia.copper) continue;
+        final cfg = device.config.interfaces[p.name];
+        if (cfg == null || cfg.isRoutedPort) continue;
+        final st = device.runtime.portState(p.name);
+        if (cfg.mode == SwitchportMode.trunk ||
+            st.switchMode == OperationalSwitchMode.trunk) {
+          continue;
+        }
+        if (cfg.accessVlan == vid) {
+          memberPorts.add(CiscoInterfaceParser.abbreviate(p.name));
+        }
+      }
+      final prefix =
+          '${vid.toString().padRight(5)}${name.padRight(33)}${'active'.padRight(10)}';
+      if (memberPorts.isEmpty) {
+        b.writeln(prefix.trimRight());
+      } else {
+        for (var i = 0; i < memberPorts.length; i += 4) {
+          final chunk = memberPorts.skip(i).take(4).join(', ');
+          if (i == 0) {
+            b.writeln('$prefix$chunk');
+          } else {
+            b.writeln('${' ' * 48}$chunk');
+          }
+        }
+      }
+    }
+    return b.toString().trimRight();
+  }
+
+  static String showInterfacesTrunk(DeviceNode device) {
+    final trunks = <String>[];
+    for (final p in device.ports) {
+      if (p.media != PortMedia.copper) continue;
+      final cfg = device.config.interfaces[p.name];
+      if (cfg == null || cfg.isRoutedPort) continue;
+      final st = device.runtime.portState(p.name);
+      if (st.switchMode == OperationalSwitchMode.trunk) {
+        trunks.add(p.name);
+      }
+    }
+    if (trunks.isEmpty) return '';
+    final b = StringBuffer();
+    b.writeln('Port        Mode         Encapsulation  Status        Native vlan');
+    for (final name in trunks) {
+      final cfg = device.config.interfaces[name]!;
+      final modeStr = switch (cfg.mode) {
+        SwitchportMode.trunk => 'on',
+        SwitchportMode.dynamicDesirable => 'desirable',
+        SwitchportMode.dynamicAuto => 'auto',
+        SwitchportMode.access => 'off',
+      };
+      b.writeln(
+        '${CiscoInterfaceParser.abbreviate(name).padRight(12)}'
+        '${modeStr.padRight(13)}'
+        '${'802.1q'.padRight(15)}'
+        '${'trunking'.padRight(14)}'
+        '${cfg.nativeVlan}',
+      );
+    }
+    b.writeln();
+    b.writeln('Port        Vlans allowed on trunk');
+    for (final name in trunks) {
+      final cfg = device.config.interfaces[name]!;
+      final allowed = cfg.trunkAllowed == null
+          ? '1-1005'
+          : (cfg.trunkAllowed!.toList()..sort()).join(',');
+      b.writeln('${CiscoInterfaceParser.abbreviate(name).padRight(12)}$allowed');
+    }
+    return b.toString().trimRight();
+  }
+
+  static String showSpanningTree(DeviceNode device) {
+    final stp = device.runtime.stp;
+    final ownPrio = device.config.stpPriority + 1;
+    final b = StringBuffer();
+    b.writeln('VLAN0001');
+    b.writeln('  Spanning tree enabled protocol ieee');
+    b.writeln('  Root ID    Priority    ${stp.rootPriority}');
+    b.writeln('             Address     ${stp.rootMac.toCiscoString()}');
+    if (stp.isRootBridge) {
+      b.writeln('             This bridge is the root');
+    } else {
+      b.writeln('             Cost        ${stp.rootCost}');
+      b.writeln('             Port        ${stp.rootPortName ?? ''}');
+    }
+    b.writeln('             Hello Time  2 sec  Max Age 20 sec  Forward Delay 15 sec');
+    b.writeln();
+    b.writeln('  Bridge ID  Priority    $ownPrio  (priority ${device.config.stpPriority} sys-id-ext 1)');
+    b.writeln('             Address     ${device.baseMac.toCiscoString()}');
+    b.writeln();
+    b.writeln('Interface        Role Sts Cost      Prio.Nbr Type');
+    b.writeln('---------------- ---- --- --------- -------- --------------------------------');
+    var portIdx = 0;
+    for (final p in device.ports) {
+      portIdx++;
+      if (p.media != PortMedia.copper) continue;
+      final state = stp.portStates[p.name];
+      if (state == null || state == StpPortState.disabled) continue;
+      final role = stp.portRoles[p.name] ?? 'Desg';
+      final sts = switch (state) {
+        StpPortState.blocking => 'BLK',
+        StpPortState.listening => 'LIS',
+        StpPortState.learning => 'LRN',
+        StpPortState.forwarding => 'FWD',
+        StpPortState.disabled => 'DIS',
+      };
+      final cost = StpModule.portPathCost(p);
+      final abbr = CiscoInterfaceParser.abbreviate(p.name);
+      b.writeln(
+        '${abbr.padRight(17)}'
+        '${role.padRight(5)}'
+        '${sts.padRight(4)}'
+        '${cost.toString().padRight(10)}'
+        '${'128.$portIdx'.padRight(9)}'
+        'P2p',
+      );
+    }
+    return b.toString().trimRight();
+  }
+
+  static String showCdpNeighbors(
+    DeviceNode device,
+    Topology topology,
+    int nowMs,
+  ) {
+    final b = StringBuffer();
+    b.writeln('Capability Codes: R - Router, S - Switch, H - Host');
+    b.writeln('Device ID        Local Intrfce     Holdtme    Capability  Platform    Port ID');
+    for (final n in device.runtime.cdpNeighbors) {
+      final peer = topology.devices[n.deviceId];
+      final hostName = peer?.config.hostname ?? n.deviceId;
+      final holdSec = ((SimConstants.cdpHoldMs - (nowMs - n.lastSeenMs)) ~/ 1000)
+          .clamp(0, 180);
+      final cap = peer?.role == DeviceRole.router ? 'R' : 'S';
+      b.writeln(
+        '${hostName.padRight(17)}'
+        '${CiscoInterfaceParser.abbreviate(n.localPort).padRight(18)}'
+        '${holdSec.toString().padRight(11)}'
+        '${cap.padRight(12)}'
+        '${n.platform.padRight(12)}'
+        '${CiscoInterfaceParser.abbreviate(n.remotePort)}',
       );
     }
     return b.toString().trimRight();

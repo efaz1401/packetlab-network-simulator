@@ -283,10 +283,106 @@ class CiscoConfigCommands {
     ),
     _interfaceJumpNode(d),
     _lineJumpNode(d),
+    _vlanJumpNode(d),
+    CommandNode.keyword(
+      'spanning-tree',
+      help: 'Spanning Tree Subsystem',
+      children: [
+        CommandNode.keyword(
+          'mode',
+          help: 'Spanning tree operating mode',
+          children: [
+            CommandNode.keyword(
+              'pvst',
+              help: 'Per-Vlan spanning tree mode',
+              handler: (_, _) => '',
+            ),
+          ],
+        ),
+        CommandNode.keyword(
+          'vlan',
+          help: 'VLAN Switch Spanning Tree',
+          children: [
+            CommandNode.arg(
+              'vlanId',
+              kind: ArgKind.integer,
+              minInt: 1,
+              maxInt: 4094,
+              help: 'VLAN ID',
+              children: [
+                CommandNode.keyword(
+                  'priority',
+                  help: 'Set the bridge priority for the spanning tree',
+                  children: [
+                    CommandNode.arg(
+                      'prio',
+                      kind: ArgKind.integer,
+                      minInt: 0,
+                      maxInt: 61440,
+                      help: 'Bridge priority in increments of 4096',
+                      handler: (_, args) {
+                        final p = int.parse(args['prio']!);
+                        if (p % 4096 != 0) {
+                          return '% Bridge Priority must be in increments of 4096.';
+                        }
+                        d.device.config.stpPriority = p;
+                        return '';
+                      },
+                    ),
+                  ],
+                ),
+                CommandNode.keyword(
+                  'root',
+                  help: 'Configure switch as root',
+                  children: [
+                    CommandNode.keyword(
+                      'primary',
+                      help: 'Configure this switch as primary root',
+                      handler: (_, _) {
+                        d.device.config.stpPriority = 24576;
+                        return '';
+                      },
+                    ),
+                    CommandNode.keyword(
+                      'secondary',
+                      help: 'Configure switch as secondary root',
+                      handler: (_, _) {
+                        d.device.config.stpPriority = 28672;
+                        return '';
+                      },
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ],
+        ),
+      ],
+    ),
     CommandNode.keyword(
       'no',
       help: 'Negate a command or set its defaults',
       children: [
+        CommandNode.keyword(
+          'vlan',
+          help: 'Delete a VLAN',
+          children: [
+            CommandNode.arg(
+              'vlanId',
+              kind: ArgKind.integer,
+              minInt: 1,
+              maxInt: 4094,
+              help: 'VLAN ID',
+              handler: (_, args) {
+                final vid = int.parse(args['vlanId']!);
+                if (vid == 1) return '% Default VLAN 1 may not be deleted.';
+                d.device.config.vlans.remove(vid);
+                d.topology.recomputeLinkStates();
+                return '';
+              },
+            ),
+          ],
+        ),
         CommandNode.keyword(
           'hostname',
           help: 'Reset hostname to default',
@@ -505,6 +601,218 @@ class CiscoConfigCommands {
       handler: (_, _) => _setShutdown(d, shutdown: true),
     ),
     CommandNode.keyword(
+      'encapsulation',
+      help: 'Set encapsulation type for a sub-interface',
+      children: [
+        CommandNode.keyword(
+          'dot1Q',
+          help: 'IEEE 802.1Q Virtual LAN',
+          children: [
+            CommandNode.arg(
+              'vlanId',
+              kind: ArgKind.integer,
+              minInt: 1,
+              maxInt: 4094,
+              help: 'IEEE 802.1Q VLAN ID',
+              handler: (_, args) => _setDot1q(d, int.parse(args['vlanId']!), native: false),
+              children: [
+                CommandNode.keyword(
+                  'native',
+                  help: 'Make this the native VLAN',
+                  handler: (_, args) => _setDot1q(d, int.parse(args['vlanId']!), native: true),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ],
+    ),
+    CommandNode.keyword(
+      'switchport',
+      help: 'Set switching mode characteristics',
+      handler: (_, _) => _setSwitchport(d, isRouted: false),
+      children: [
+        CommandNode.keyword(
+          'mode',
+          help: 'Set trunking mode of the interface',
+          children: [
+            CommandNode.keyword(
+              'access',
+              help: 'Set trunking mode to ACCESS unconditionally',
+              handler: (_, _) => _setSwitchportMode(d, SwitchportMode.access),
+            ),
+            CommandNode.keyword(
+              'trunk',
+              help: 'Set trunking mode to TRUNK unconditionally',
+              handler: (_, _) => _setSwitchportMode(d, SwitchportMode.trunk),
+            ),
+            CommandNode.keyword(
+              'dynamic',
+              help: 'Set trunking mode to dynamically negotiate',
+              children: [
+                CommandNode.keyword(
+                  'auto',
+                  help: 'Set trunking mode dynamic negotiation to auto',
+                  handler: (_, _) =>
+                      _setSwitchportMode(d, SwitchportMode.dynamicAuto),
+                ),
+                CommandNode.keyword(
+                  'desirable',
+                  help: 'Set trunking mode dynamic negotiation to desirable',
+                  handler: (_, _) =>
+                      _setSwitchportMode(d, SwitchportMode.dynamicDesirable),
+                ),
+              ],
+            ),
+          ],
+        ),
+        CommandNode.keyword(
+          'nonegotiate',
+          help: 'Device will not engage in negotiation protocol on this interface',
+          handler: (_, _) {
+            for (final name in d.targetInterfaces) {
+              d.device.config.interfaces[name]?.nonegotiate = true;
+            }
+            return '';
+          },
+        ),
+        CommandNode.keyword(
+          'access',
+          help: 'Set access mode characteristics of the interface',
+          children: [
+            CommandNode.keyword(
+              'vlan',
+              help: 'Set VLAN when interface is in access mode',
+              children: [
+                CommandNode.arg(
+                  'vlanId',
+                  kind: ArgKind.integer,
+                  minInt: 1,
+                  maxInt: 4094,
+                  help: 'VLAN ID',
+                  handler: (_, args) {
+                    final vid = int.parse(args['vlanId']!);
+                    var note = '';
+                    if (!d.device.config.vlans.containsKey(vid)) {
+                      d.device.config.vlans[vid] =
+                          'VLAN${vid.toString().padLeft(4, '0')}';
+                      note = '% Access VLAN does not exist. Creating vlan $vid';
+                    }
+                    for (final name in d.targetInterfaces) {
+                      d.device.config.interfaces[name]?.accessVlan = vid;
+                    }
+                    d.topology.recomputeLinkStates();
+                    return note;
+                  },
+                ),
+              ],
+            ),
+          ],
+        ),
+        CommandNode.keyword(
+          'trunk',
+          help: 'Set trunking characteristics of the interface',
+          children: [
+            CommandNode.keyword(
+              'native',
+              help: 'Set trunking native characteristics',
+              children: [
+                CommandNode.keyword(
+                  'vlan',
+                  help: 'Set native VLAN when interface is in trunking mode',
+                  children: [
+                    CommandNode.arg(
+                      'vlanId',
+                      kind: ArgKind.integer,
+                      minInt: 1,
+                      maxInt: 4094,
+                      help: 'Native VLAN ID',
+                      handler: (_, args) {
+                        final vid = int.parse(args['vlanId']!);
+                        for (final name in d.targetInterfaces) {
+                          d.device.config.interfaces[name]?.nativeVlan = vid;
+                        }
+                        return '';
+                      },
+                    ),
+                  ],
+                ),
+              ],
+            ),
+            CommandNode.keyword(
+              'allowed',
+              help: 'Set allowed VLAN characteristics when interface is in trunking mode',
+              children: [
+                CommandNode.keyword(
+                  'vlan',
+                  help: 'Set allowed VLANs',
+                  children: [
+                    CommandNode.keyword(
+                      'all',
+                      help: 'All VLANs',
+                      handler: (_, _) {
+                        for (final name in d.targetInterfaces) {
+                          d.device.config.interfaces[name]?.trunkAllowed = null;
+                        }
+                        d.topology.recomputeLinkStates();
+                        return '';
+                      },
+                    ),
+                    CommandNode.keyword(
+                      'add',
+                      help: 'VLANs to add to the current list',
+                      children: [
+                        CommandNode.rest(
+                          'list',
+                          help: 'VLAN IDs (e.g. 10,20-25)',
+                          handler: (_, args) =>
+                              _updateAllowedVlans(d, args['list']!, mode: 'add'),
+                        ),
+                      ],
+                    ),
+                    CommandNode.keyword(
+                      'remove',
+                      help: 'VLANs to remove from the current list',
+                      children: [
+                        CommandNode.rest(
+                          'list',
+                          help: 'VLAN IDs (e.g. 10,20)',
+                          handler: (_, args) =>
+                              _updateAllowedVlans(d, args['list']!, mode: 'remove'),
+                        ),
+                      ],
+                    ),
+                    CommandNode.rest(
+                      'list',
+                      help: 'VLAN IDs (e.g. 10,20,30-35)',
+                      handler: (_, args) =>
+                          _updateAllowedVlans(d, args['list']!, mode: 'set'),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ],
+        ),
+      ],
+    ),
+    CommandNode.keyword(
+      'spanning-tree',
+      help: 'Spanning Tree Subsystem',
+      children: [
+        CommandNode.keyword(
+          'portfast',
+          help: 'Enable an interface to move directly to forwarding on link up',
+          handler: (_, _) {
+            for (final name in d.targetInterfaces) {
+              d.device.config.interfaces[name]?.portFast = true;
+            }
+            return '';
+          },
+        ),
+      ],
+    ),
+    CommandNode.keyword(
       'clock',
       help: 'Configure serial interface clock',
       children: [
@@ -543,6 +851,39 @@ class CiscoConfigCommands {
           'shutdown',
           help: 'Enable the selected interface',
           handler: (_, _) => _setShutdown(d, shutdown: false),
+        ),
+        CommandNode.keyword(
+          'switchport',
+          help: 'Configure L3 routed switch port',
+          handler: (_, _) => _setSwitchport(d, isRouted: true),
+          children: [
+            CommandNode.keyword(
+              'nonegotiate',
+              help: 'Re-enable DTP negotiation',
+              handler: (_, _) {
+                for (final name in d.targetInterfaces) {
+                  d.device.config.interfaces[name]?.nonegotiate = false;
+                }
+                return '';
+              },
+            ),
+          ],
+        ),
+        CommandNode.keyword(
+          'spanning-tree',
+          help: 'Negate interface spanning-tree command',
+          children: [
+            CommandNode.keyword(
+              'portfast',
+              help: 'Disable PortFast',
+              handler: (_, _) {
+                for (final name in d.targetInterfaces) {
+                  d.device.config.interfaces[name]?.portFast = false;
+                }
+                return '';
+              },
+            ),
+          ],
         ),
         CommandNode.keyword(
           'description',
@@ -645,6 +986,138 @@ class CiscoConfigCommands {
       ],
     ),
   ]);
+
+  static CommandNode _vlanJumpNode(CiscoIosDialect d) => CommandNode.keyword(
+    'vlan',
+    help: 'VLAN commands',
+    children: [
+      CommandNode.arg(
+        'vlanId',
+        kind: ArgKind.integer,
+        minInt: 1,
+        maxInt: 4094,
+        help: 'ISL VLAN IDs 1-4094',
+        handler: (_, args) => d.enterVlan(int.parse(args['vlanId']!)),
+      ),
+    ],
+  );
+
+  static CommandTree buildVlanConfig(CiscoIosDialect d) => CommandTree([
+    _exitNode(d, IosMode.globalConfig),
+    _endNode(d),
+    _doNode(d),
+    _vlanJumpNode(d),
+    CommandNode.keyword(
+      'name',
+      help: 'Ascii name of the VLAN',
+      children: [
+        CommandNode.arg(
+          'vlanName',
+          help: 'The ascii name for the VLAN',
+          handler: (_, args) {
+            final vid = d.activeVlanId;
+            if (vid != null) {
+              d.device.config.vlans[vid] = args['vlanName']!;
+            }
+            return '';
+          },
+        ),
+      ],
+    ),
+  ]);
+
+  static String _setDot1q(
+    CiscoIosDialect d,
+    int vlanId, {
+    required bool native,
+  }) {
+    for (final name in d.targetInterfaces) {
+      final cfg = d.device.config.interfaces[name];
+      if (cfg == null || !cfg.isSubInterface) {
+        return '% Encapsulation dot1Q is only valid on sub-interfaces.';
+      }
+      cfg
+        ..dot1qVlan = vlanId
+        ..dot1qNative = native;
+    }
+    return '';
+  }
+
+  static String _setSwitchport(CiscoIosDialect d, {required bool isRouted}) {
+    if (d.device.role != DeviceRole.l3Switch) {
+      return "% Invalid input detected at '^' marker.";
+    }
+    for (final name in d.targetInterfaces) {
+      final cfg = d.device.config.interfaces[name];
+      if (cfg == null || cfg.isSvi || cfg.isLoopback) continue;
+      cfg.isRoutedPort = isRouted;
+    }
+    d.topology.recomputeLinkStates();
+    return '';
+  }
+
+  static String _setSwitchportMode(CiscoIosDialect d, SwitchportMode mode) {
+    if (d.device.role != DeviceRole.l2Switch &&
+        d.device.role != DeviceRole.l3Switch) {
+      return "% Invalid input detected at '^' marker.";
+    }
+    for (final name in d.targetInterfaces) {
+      final cfg = d.device.config.interfaces[name];
+      if (cfg == null || cfg.isSvi || cfg.isRoutedPort) continue;
+      cfg.mode = mode;
+      final st = d.device.runtime.portState(name);
+      if (mode == SwitchportMode.trunk) {
+        st.switchMode = OperationalSwitchMode.trunk;
+      } else if (mode == SwitchportMode.access) {
+        st.switchMode = OperationalSwitchMode.access;
+      }
+    }
+    d.topology.recomputeLinkStates();
+    return '';
+  }
+
+  static String _updateAllowedVlans(
+    CiscoIosDialect d,
+    String spec, {
+    required String mode,
+  }) {
+    final parsed = <int>{};
+    for (final part in spec.split(',')) {
+      final p = part.trim();
+      if (p.isEmpty) continue;
+      if (p.contains('-')) {
+        final bounds = p.split('-');
+        if (bounds.length != 2) return '% Invalid VLAN list.';
+        final a = int.tryParse(bounds[0].trim());
+        final b = int.tryParse(bounds[1].trim());
+        if (a == null || b == null || a < 1 || b > 4094 || a > b) {
+          return '% Invalid VLAN list.';
+        }
+        for (var v = a; v <= b; v++) {
+          parsed.add(v);
+        }
+      } else {
+        final v = int.tryParse(p);
+        if (v == null || v < 1 || v > 4094) return '% Invalid VLAN list.';
+        parsed.add(v);
+      }
+    }
+    for (final name in d.targetInterfaces) {
+      final cfg = d.device.config.interfaces[name];
+      if (cfg == null) continue;
+      if (mode == 'set') {
+        cfg.trunkAllowed = Set<int>.of(parsed);
+      } else if (mode == 'add') {
+        cfg.trunkAllowed = {...(cfg.trunkAllowed ?? <int>{}), ...parsed};
+      } else if (mode == 'remove') {
+        final cur = cfg.trunkAllowed ?? Set<int>.of(d.device.config.vlans.keys);
+        cur.removeAll(parsed);
+        cfg.trunkAllowed = cur;
+      }
+    }
+    d.topology.recomputeLinkStates();
+    return '';
+  }
 
   static String _setIpAddress(
     CiscoIosDialect d,

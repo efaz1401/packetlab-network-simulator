@@ -34,6 +34,7 @@ class CiscoIosDialect implements CliDialect {
     _globalConfigTree = CiscoConfigCommands.buildGlobalConfig(this);
     _interfaceConfigTree = CiscoConfigCommands.buildInterfaceConfig(this);
     _lineConfigTree = CiscoConfigCommands.buildLineConfig(this);
+    _vlanConfigTree = CiscoConfigCommands.buildVlanConfig(this);
     _initConsoleGate();
   }
 
@@ -56,6 +57,7 @@ class CiscoIosDialect implements CliDialect {
   late final CommandTree _globalConfigTree;
   late final CommandTree _interfaceConfigTree;
   late final CommandTree _lineConfigTree;
+  late final CommandTree _vlanConfigTree;
 
   List<String> get targetInterfaces {
     if (mode == IosMode.interfaceRangeConfig) return activeInterfaceRange;
@@ -124,6 +126,7 @@ class CiscoIosDialect implements CliDialect {
       case IosMode.lineConfig:
         return _lineConfigTree;
       case IosMode.vlanConfig:
+        return _vlanConfigTree;
       case IosMode.dhcpPoolConfig:
       case IosMode.routerRipConfig:
       case IosMode.routerOspfConfig:
@@ -184,12 +187,27 @@ class CiscoIosDialect implements CliDialect {
       resolved,
       () => InterfaceConfig(
         name: resolved,
-        adminUp: !resolved.startsWith('Vlan') || device.role != DeviceRole.router,
+        adminUp: !resolved.startsWith('Vlan'),
       ),
     );
     activeInterface = resolved;
     activeInterfaceRange = const [];
     mode = IosMode.interfaceConfig;
+    topology.recomputeLinkStates();
+    return '';
+  }
+
+  String enterVlan(int vlanId) {
+    if (device.role != DeviceRole.l2Switch &&
+        device.role != DeviceRole.l3Switch) {
+      return "% Invalid input detected at '^' marker.";
+    }
+    device.config.vlans.putIfAbsent(
+      vlanId,
+      () => 'VLAN${vlanId.toString().padLeft(4, '0')}',
+    );
+    activeVlanId = vlanId;
+    mode = IosMode.vlanConfig;
     topology.recomputeLinkStates();
     return '';
   }
