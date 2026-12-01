@@ -6,7 +6,7 @@ plugins {
 
 android {
     namespace = "com.aptbeta.android_packet_tracer"
-    compileSdk = 35
+    compileSdk = 36
     ndkVersion = flutter.ndkVersion
 
     compileOptions {

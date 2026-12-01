@@ -1,4 +1,7 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:sim_core/sim_core.dart';
 
 import 'canvas/topology_canvas.dart';
@@ -11,6 +14,7 @@ import 'simulation/packet_animation_layer.dart';
 import 'simulation/pdu_inspector_sheet.dart';
 import 'simulation/simulation_bar.dart';
 import 'state/workspace_controller.dart';
+import 'storage/lab_storage_service.dart';
 import 'terminal/ios_terminal_sheet.dart';
 
 void main() {
@@ -47,27 +51,89 @@ class AndroidPacketTracerApp extends StatelessWidget {
 }
 
 class WorkspaceScreen extends StatefulWidget {
-  const WorkspaceScreen({super.key, this.controller});
+  const WorkspaceScreen({super.key, this.controller, this.storageService});
 
   final WorkspaceController? controller;
+  final LabStorageService? storageService;
 
   @override
   State<WorkspaceScreen> createState() => _WorkspaceScreenState();
 }
 
-class _WorkspaceScreenState extends State<WorkspaceScreen> {
+class _WorkspaceScreenState extends State<WorkspaceScreen>
+    with WidgetsBindingObserver {
   late final WorkspaceController _controller;
   late final bool _ownsController;
+  LabStorageService? _storage;
+  Timer? _autosaveTimer;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _ownsController = widget.controller == null;
     _controller = widget.controller ?? WorkspaceController();
+    _initStorage();
+    _autosaveTimer = Timer.periodic(const Duration(seconds: 60), (_) {
+      if (_controller.isDirty && _controller.topology.devices.isNotEmpty) {
+        _storage?.writeAutosave(_controller);
+      }
+    });
+  }
+
+  Future<void> _initStorage() async {
+    try {
+      _storage = widget.storageService ?? await LabStorageService.createDefault();
+      if (!mounted) return;
+      if (_controller.topology.devices.isEmpty &&
+          await _storage!.hasAutosave()) {
+        final raw = await _storage!.readAutosave();
+        if (!mounted || raw == null) return;
+        final restore = await showDialog<bool>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            title: const Text('Restore Previous Lab?'),
+            content: const Text(
+              'An autosaved network topology was found from your last session.',
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(ctx).pop(false),
+                child: const Text('Discard'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.of(ctx).pop(true),
+                child: const Text('Restore'),
+              ),
+            ],
+          ),
+        );
+        if (restore == true && mounted) {
+          final err = _storage!.loadFromJsonString(_controller, raw);
+          if (err != null) _showMessage(err);
+        } else {
+          await _storage!.clearAutosave();
+        }
+      }
+    } catch (_) {
+      // Headless widget tests without platform path_provider plugin ignore cleanly.
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if ((state == AppLifecycleState.paused ||
+            state == AppLifecycleState.inactive ||
+            state == AppLifecycleState.detached) &&
+        _controller.topology.devices.isNotEmpty) {
+      _storage?.writeAutosave(_controller);
+    }
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _autosaveTimer?.cancel();
     if (_ownsController) {
       _controller.dispose();
     }
@@ -252,6 +318,94 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
     );
   }
 
+  Future<void> _saveLabDialog() async {
+    final titleCtrl = TextEditingController(
+      text: _controller.labTitle ?? 'My_Network_Lab',
+    );
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Save Lab (.apt.json)'),
+        content: TextField(
+          controller: titleCtrl,
+          decoration: const InputDecoration(
+            labelText: 'Lab Title',
+            border: OutlineInputBorder(),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Save'),
+          ),
+        ],
+      ),
+    );
+    final title = titleCtrl.text.trim();
+    titleCtrl.dispose();
+    if (ok == true && title.isNotEmpty && _storage != null) {
+      final file = await _storage!.exportToFile(_controller, title);
+      _showMessage('Saved ${file.path.split(RegExp(r'[\\/]')).last}');
+    }
+  }
+
+  Future<void> _handleMenuAction(String action) async {
+    switch (action) {
+      case 'new':
+        _controller.replaceTopology(Topology());
+        await _storage?.clearAutosave();
+      case 'open':
+        if (_storage == null) return;
+        final err = await _storage!.pickAndImportLab(_controller);
+        if (err != null) _showMessage(err);
+      case 'save':
+        await _saveLabDialog();
+      case 'share':
+        if (_storage == null) return;
+        await _storage!.shareLab(
+          _controller,
+          _controller.labTitle ?? 'Network_Lab',
+        );
+    }
+  }
+
+  Future<void> _handleUnsavedBack() async {
+    final choice = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Unsaved Lab Changes'),
+        content: const Text('Save your lab before leaving?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop('stay'),
+            child: const Text('Stay'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop('discard'),
+            child: const Text('Discard'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop('save'),
+            child: const Text('Save & Exit'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted) return;
+    if (choice == 'save') {
+      await _storage?.writeAutosave(_controller);
+      _controller.markClean();
+      SystemNavigator.pop();
+    } else if (choice == 'discard') {
+      _controller.markClean();
+      SystemNavigator.pop();
+    }
+  }
+
   void _showMessage(String msg) {
     if (!mounted) return;
     ScaffoldMessenger.of(context)
@@ -265,9 +419,17 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
       listenable: _controller,
       builder: (context, _) {
         final warning = _controller.overloadWarning;
-        return Scaffold(
+        return PopScope(
+          canPop: !_controller.isDirty,
+          onPopInvokedWithResult: (didPop, _) {
+            if (!didPop) _handleUnsavedBack();
+          },
+          child: Scaffold(
           appBar: AppBar(
-            title: const Text('Android Packet Tracer Beta'),
+            title: Text(
+              _controller.labTitle ?? 'Android Packet Tracer Beta',
+              overflow: TextOverflow.ellipsis,
+            ),
             actions: [
               IconButton(
                 tooltip: 'Add Note',
@@ -292,14 +454,18 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
                 onPressed: _controller.togglePortLabels,
               ),
               IconButton(
-                tooltip: 'Fast Forward +30s',
-                icon: const Icon(Icons.fast_forward),
-                onPressed: () => _controller.fastForward(30000),
-              ),
-              IconButton(
                 tooltip: 'Power Cycle Devices',
                 icon: const Icon(Icons.restart_alt),
                 onPressed: _controller.powerCycleAll,
+              ),
+              PopupMenuButton<String>(
+                onSelected: _handleMenuAction,
+                itemBuilder: (_) => const [
+                  PopupMenuItem(value: 'new', child: Text('New Lab')),
+                  PopupMenuItem(value: 'open', child: Text('Open .apt.json')),
+                  PopupMenuItem(value: 'save', child: Text('Save .apt.json')),
+                  PopupMenuItem(value: 'share', child: Text('Share .apt.json')),
+                ],
               ),
             ],
           ),
@@ -350,6 +516,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
             icon: const Icon(Icons.add),
             label: const Text('Devices'),
           ),
+        ),
         );
       },
     );
