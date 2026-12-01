@@ -1,7 +1,13 @@
+export 'src/engine/frame_event.dart';
+export 'src/engine/sim_constants.dart';
+export 'src/engine/simulation_engine.dart';
 export 'src/model/device_config.dart';
 export 'src/model/device_node.dart';
 export 'src/model/device_runtime.dart';
 export 'src/model/enums.dart';
 export 'src/model/link.dart';
 export 'src/model/topology.dart';
+export 'src/modules/hub_module.dart';
+export 'src/modules/protocol_module.dart';
 export 'src/net/network_types.dart';
+export 'src/pdu/link_frame.dart';

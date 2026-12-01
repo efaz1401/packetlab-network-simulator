@@ -1,0 +1,99 @@
+import '../model/enums.dart';
+import '../net/network_types.dart';
+
+/// Base class for all L2+ protocol payloads carried inside a [LinkFrame].
+abstract base class PduPayload {
+  const PduPayload();
+
+  ProtocolType get protocolType;
+
+  /// Key-value header fields displayed in Inbound/Outbound PDU Details.
+  Map<String, String> toHeaderFields();
+
+  String get shortSummary;
+}
+
+/// Simple opaque payload useful in L1/L2 unit tests.
+final class RawPayload extends PduPayload {
+  final String label;
+
+  const RawPayload(this.label);
+
+  @override
+  ProtocolType get protocolType => ProtocolType.ethernet;
+
+  @override
+  Map<String, String> toHeaderFields() => {'Payload': label};
+
+  @override
+  String get shortSummary => label;
+}
+
+/// Sealed L2 link frame transmitted over a wire (`EthernetFrame` for copper, `HdlcFrame` for Serial WAN).
+sealed class LinkFrame {
+  final int etherType;
+  final PduPayload payload;
+
+  const LinkFrame({required this.etherType, required this.payload});
+
+  ProtocolType get protocolType => payload.protocolType;
+
+  Map<String, Map<String, String>> toSectionedHeaderFields();
+}
+
+/// Ethernet II frame (optionally 802.1Q VLAN tagged).
+final class EthernetFrame extends LinkFrame {
+  final MacAddress srcMac;
+  final MacAddress dstMac;
+  final int? dot1qVlanId;
+
+  const EthernetFrame({
+    required this.srcMac,
+    required this.dstMac,
+    required super.etherType,
+    required super.payload,
+    this.dot1qVlanId,
+  });
+
+  EthernetFrame withVlanTag(int? vlanId) => EthernetFrame(
+        srcMac: srcMac,
+        dstMac: dstMac,
+        etherType: etherType,
+        payload: payload,
+        dot1qVlanId: vlanId,
+      );
+
+  @override
+  Map<String, Map<String, String>> toSectionedHeaderFields() => {
+        'Ethernet II': {
+          'Preamble': '10101010...10101011',
+          'Destination MAC': dstMac.toCiscoString(),
+          'Source MAC': srcMac.toCiscoString(),
+          if (dot1qVlanId != null) '802.1Q TPID': '0x8100',
+          if (dot1qVlanId != null) '802.1Q VLAN ID': '$dot1qVlanId',
+          'Type': '0x${etherType.toRadixString(16).toUpperCase().padLeft(4, '0')}',
+          'FCS': '0x00000000 (Valid)',
+        },
+        payload.protocolType.name.toUpperCase(): payload.toHeaderFields(),
+      };
+}
+
+/// Point-to-point Cisco HDLC frame used on Serial WAN links (no MAC addresses, no ARP).
+final class HdlcFrame extends LinkFrame {
+  const HdlcFrame({
+    required super.etherType,
+    required super.payload,
+  });
+
+  @override
+  Map<String, Map<String, String>> toSectionedHeaderFields() => {
+        'Cisco HDLC': {
+          'Flag': '0x7E',
+          'Address': '0x0F (Unicast)',
+          'Control': '0x00',
+          'Protocol': '0x${etherType.toRadixString(16).toUpperCase().padLeft(4, '0')}',
+          'FCS': '0x0000 (Valid)',
+        },
+        payload.protocolType.name.toUpperCase(): payload.toHeaderFields(),
+      };
+}

@@ -1,0 +1,415 @@
+import 'dart:async';
+import 'dart:math';
+
+import 'package:collection/collection.dart';
+
+import '../model/device_config.dart';
+import '../model/device_node.dart';
+import '../model/enums.dart';
+import '../model/topology.dart';
+import '../modules/protocol_module.dart';
+import '../pdu/link_frame.dart';
+import 'frame_event.dart';
+import 'sim_constants.dart';
+
+final class _ScheduledEvent implements Comparable<_ScheduledEvent> {
+  final int timestampMs;
+  final int seq;
+  final String? timerKey;
+  final void Function() action;
+  bool cancelled = false;
+
+  _ScheduledEvent({
+    required this.timestampMs,
+    required this.seq,
+    required this.action,
+    this.timerKey,
+  });
+
+  @override
+  int compareTo(_ScheduledEvent other) {
+    final c = timestampMs.compareTo(other.timestampMs);
+    return c != 0 ? c : seq.compareTo(other.seq);
+  }
+}
+
+/// Deterministic discrete-event network simulation engine.
+final class SimulationEngine {
+  final Topology topology;
+  final Random _rng;
+
+  int _clockMs = 0;
+  int _nextSeq = 1;
+  int _nextEventId = 1;
+  SimMode _mode = SimMode.realtime;
+  bool constantDelay = true;
+  bool _bufferFull = false;
+  int _cursorIndex = -1;
+
+  final PriorityQueue<_ScheduledEvent> _queue = PriorityQueue<_ScheduledEvent>();
+  final Map<String, _ScheduledEvent> _timers = <String, _ScheduledEvent>{};
+  final Map<String, DeviceStack> _stacks = <String, DeviceStack>{};
+  final List<FrameEvent> _historyLog = <FrameEvent>[];
+  final List<SimplePduStatus> simplePdus = <SimplePduStatus>[];
+  final Set<ProtocolType> visibleFilters = Set<ProtocolType>.of(ProtocolType.values);
+
+  final StreamController<SyslogMessage> _syslogController =
+      StreamController<SyslogMessage>.broadcast();
+  final StreamController<void> _stateChangedController =
+      StreamController<void>.broadcast();
+
+  SimulationEngine(this.topology, {int seed = 42}) : _rng = Random(seed) {
+    topology.recomputeLinkStates();
+    syncStacks();
+  }
+
+  int get clockMs => _clockMs;
+  SimMode get mode => _mode;
+  bool get bufferFull => _bufferFull;
+  int get cursorIndex => _cursorIndex;
+  List<FrameEvent> get historyLog => List<FrameEvent>.unmodifiable(_historyLog);
+  Stream<SyslogMessage> get syslogStream => _syslogController.stream;
+  Stream<void> get onStateChanged => _stateChangedController.stream;
+
+  set mode(SimMode next) {
+    if (_mode == next) return;
+    _mode = next;
+    resetSimulation();
+  }
+
+  /// Ensures every device in [topology] has an active [DeviceStack] and removes stale ones.
+  void syncStacks() {
+    final stale = _stacks.keys.where((id) => !topology.devices.containsKey(id)).toList();
+    for (final id in stale) {
+      _stacks.remove(id);
+    }
+    for (final dev in topology.devices.values) {
+      if (!_stacks.containsKey(dev.id)) {
+        final stack = StackFactory.createFor(dev);
+        _stacks[dev.id] = stack;
+        if (dev.poweredOn) {
+          stack.startAll(this);
+        }
+      }
+    }
+  }
+
+  DeviceStack stackFor(String deviceId) {
+    syncStacks();
+    final stack = _stacks[deviceId];
+    if (stack == null) {
+      throw StateError('No stack for device "$deviceId"');
+    }
+    return stack;
+  }
+
+  void emitSyslog(String deviceId, String text) {
+    if (!_syslogController.isClosed) {
+      _syslogController.add(SyslogMessage(deviceId: deviceId, timestampMs: _clockMs, text: text));
+    }
+  }
+
+  void notifyChanged() {
+    if (!_stateChangedController.isClosed) {
+      _stateChangedController.add(null);
+    }
+  }
+
+  void schedule(int delayMs, void Function() action) {
+    final d = delayMs < 0 ? 0 : delayMs;
+    _queue.add(_ScheduledEvent(timestampMs: _clockMs + d, seq: _nextSeq++, action: action));
+  }
+
+  void scheduleTimer(
+    String key,
+    int intervalMs,
+    bool repeating,
+    void Function() callback,
+  ) {
+    cancelTimer(key);
+    void fire() {
+      if (_timers[key]?.cancelled ?? true) return;
+      if (repeating) {
+        final next = _ScheduledEvent(
+          timestampMs: _clockMs + intervalMs,
+          seq: _nextSeq++,
+          timerKey: key,
+          action: fire,
+        );
+        _timers[key] = next;
+        _queue.add(next);
+      } else {
+        _timers.remove(key);
+      }
+      callback();
+    }
+
+    final ev = _ScheduledEvent(
+      timestampMs: _clockMs + intervalMs,
+      seq: _nextSeq++,
+      timerKey: key,
+      action: fire,
+    );
+    _timers[key] = ev;
+    _queue.add(ev);
+  }
+
+  void cancelTimer(String key) {
+    final existing = _timers.remove(key);
+    if (existing != null) existing.cancelled = true;
+  }
+
+  int _hopDelayMs() => constantDelay ? SimConstants.icmpBaseDelayMs : (1 + _rng.nextInt(4));
+
+  /// Transmits [frame] out [sender]'s [portName] to the connected peer after hop delay.
+  void transmit(
+    DeviceNode sender,
+    String portName,
+    LinkFrame frame, {
+    bool recordOriginEvent = true,
+    List<OsiLayerStep>? outLayers,
+    String? pduTagId,
+  }) {
+    if (!sender.poweredOn) return;
+    final st = sender.runtime.portState(portName);
+    if (!st.lineProtocolUp) return;
+    final peer = topology.findPeer(PortRef(sender.id, portName));
+    if (peer == null || !peer.device.poweredOn) return;
+    final peerSt = peer.device.runtime.portState(peer.port.name);
+    if (!peerSt.lineProtocolUp) return;
+
+    st.txPackets++;
+    if (recordOriginEvent) {
+      recordFrameEvent(
+        protocol: frame.protocolType,
+        lastDeviceId: null,
+        atDeviceId: sender.id,
+        ingressPortName: null,
+        egressPortNames: [portName],
+        inboundFrame: null,
+        outboundFrame: frame,
+        outLayers: outLayers ??
+            [
+              OsiLayerStep(
+                layerNumber: 1,
+                summary: 'Port $portName',
+                details: ['$portName sends out the frame.'],
+                action: OsiAction.transmit,
+              ),
+            ],
+        pduTagId: pduTagId,
+      );
+    }
+
+    schedule(_hopDelayMs(), () {
+      if (!peer.device.poweredOn) return;
+      if (!peer.device.runtime.portState(peer.port.name).lineProtocolUp) return;
+      peer.device.runtime.portState(peer.port.name).rxPackets++;
+      stackFor(peer.device.id).receive(peer.port.name, frame, this);
+    });
+  }
+
+  FrameEvent recordFrameEvent({
+    required ProtocolType protocol,
+    required String? lastDeviceId,
+    required String atDeviceId,
+    required String? ingressPortName,
+    List<String> egressPortNames = const <String>[],
+    LinkFrame? inboundFrame,
+    LinkFrame? outboundFrame,
+    List<OsiLayerStep> inLayers = const <OsiLayerStep>[],
+    List<OsiLayerStep> outLayers = const <OsiLayerStep>[],
+    bool dropped = false,
+    String? dropReason,
+    String? pduTagId,
+  }) {
+    final evt = FrameEvent(
+      id: 'ev_${_nextEventId++}',
+      timestampMs: _clockMs,
+      protocol: protocol,
+      lastDeviceId: lastDeviceId,
+      atDeviceId: atDeviceId,
+      ingressPortName: ingressPortName,
+      egressPortNames: egressPortNames,
+      inboundFrame: inboundFrame,
+      outboundFrame: outboundFrame,
+      inLayers: inLayers,
+      outLayers: outLayers,
+      dropped: dropped,
+      dropReason: dropReason,
+      pduTagId: pduTagId,
+    );
+    if (_historyLog.length >= SimConstants.maxHistoryEvents) {
+      _historyLog.removeAt(0);
+      _bufferFull = true;
+      if (_cursorIndex > 0) _cursorIndex--;
+    }
+    _historyLog.add(evt);
+    _cursorIndex = _historyLog.length - 1;
+    return evt;
+  }
+
+  /// Advances virtual clock by [deltaMs], draining all scheduled events up to `clockMs + deltaMs`.
+  void tick(int deltaMs) {
+    if (deltaMs < 0) return;
+    syncStacks();
+    final targetMs = _clockMs + deltaMs;
+    var processed = 0;
+    while (_queue.isNotEmpty) {
+      final next = _queue.first;
+      if (next.cancelled) {
+        _queue.removeFirst();
+        continue;
+      }
+      if (next.timestampMs > targetMs) break;
+      _queue.removeFirst();
+      _clockMs = next.timestampMs;
+      processed++;
+      if (processed > SimConstants.maxEventsPerStep) {
+        _drainNonTimerEvents();
+        throw SimulationOverloadException(processed);
+      }
+      next.action();
+    }
+    _clockMs = targetMs;
+    notifyChanged();
+  }
+
+  void fastForward([int deltaMs = 30000]) => tick(deltaMs);
+
+  /// Advances virtual time until [condition] is true or [maxMs] elapses.
+  bool runUntil(bool Function() condition, {int maxMs = 60000}) {
+    syncStacks();
+    final deadline = _clockMs + maxMs;
+    var processed = 0;
+    while (!condition()) {
+      while (_queue.isNotEmpty && _queue.first.cancelled) {
+        _queue.removeFirst();
+      }
+      if (_queue.isEmpty) return condition();
+      final next = _queue.first;
+      if (next.timestampMs > deadline) {
+        _clockMs = deadline;
+        return condition();
+      }
+      _queue.removeFirst();
+      _clockMs = next.timestampMs;
+      processed++;
+      if (processed > SimConstants.maxEventsPerStep * 4) {
+        _drainNonTimerEvents();
+        throw SimulationOverloadException(processed);
+      }
+      next.action();
+    }
+    return true;
+  }
+
+  /// Executes simulation forward until the next visible event timestamp batch occurs.
+  List<FrameEvent> stepForward() {
+    syncStacks();
+    // If stepped backward earlier, replay forward through already-captured history first.
+    if (_cursorIndex < _historyLog.length - 1) {
+      _cursorIndex++;
+      final ts = _historyLog[_cursorIndex].timestampMs;
+      final batch = <FrameEvent>[];
+      while (_cursorIndex < _historyLog.length && _historyLog[_cursorIndex].timestampMs == ts) {
+        final e = _historyLog[_cursorIndex];
+        if (visibleFilters.contains(e.protocol)) batch.add(e);
+        _cursorIndex++;
+      }
+      _cursorIndex--;
+      notifyChanged();
+      return batch;
+    }
+
+    var processed = 0;
+    while (_queue.isNotEmpty) {
+      while (_queue.isNotEmpty && _queue.first.cancelled) {
+        _queue.removeFirst();
+      }
+      if (_queue.isEmpty) break;
+      final batchTs = _queue.first.timestampMs;
+      final startLen = _historyLog.length;
+      while (_queue.isNotEmpty && _queue.first.timestampMs == batchTs) {
+        final ev = _queue.removeFirst();
+        if (ev.cancelled) continue;
+        _clockMs = ev.timestampMs;
+        processed++;
+        if (processed > SimConstants.maxEventsPerStep) {
+          _drainNonTimerEvents();
+          throw SimulationOverloadException(processed);
+        }
+        ev.action();
+      }
+      final added = _historyLog.length > startLen
+          ? _historyLog.sublist(startLen)
+          : const <FrameEvent>[];
+      final visible = added.where((e) => visibleFilters.contains(e.protocol)).toList();
+      if (visible.isNotEmpty) {
+        notifyChanged();
+        return visible;
+      }
+    }
+    notifyChanged();
+    return const <FrameEvent>[];
+  }
+
+  int stepBackward() {
+    if (_cursorIndex > 0) {
+      _cursorIndex--;
+    } else {
+      _cursorIndex = -1;
+    }
+    notifyChanged();
+    return _cursorIndex;
+  }
+
+  void resetSimulation() {
+    _historyLog.clear();
+    _bufferFull = false;
+    _cursorIndex = -1;
+    notifyChanged();
+  }
+
+  void powerCycleAll() {
+    for (final stack in _stacks.values) {
+      stack.stopAll(this);
+    }
+    _stacks.clear();
+    for (final key in _timers.keys.toList()) {
+      cancelTimer(key);
+    }
+    _queue.clear();
+    _historyLog.clear();
+    _bufferFull = false;
+    _cursorIndex = -1;
+    _clockMs = 0;
+    for (final dev in topology.devices.values) {
+      dev.reload();
+    }
+    topology.recomputeLinkStates();
+    syncStacks();
+    notifyChanged();
+  }
+
+  void _drainNonTimerEvents() {
+    final kept = <_ScheduledEvent>[];
+    while (_queue.isNotEmpty) {
+      final ev = _queue.removeFirst();
+      if (!ev.cancelled && ev.timerKey != null) {
+        kept.add(ev);
+      }
+    }
+    for (final ev in kept) {
+      _queue.add(ev);
+    }
+  }
+
+  void dispose() {
+    for (final stack in _stacks.values) {
+      stack.stopAll(this);
+    }
+    _syslogController.close();
+    _stateChangedController.close();
+  }
+}
