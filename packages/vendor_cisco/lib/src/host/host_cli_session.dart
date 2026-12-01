@@ -233,21 +233,6 @@ class HostCliDialect implements CliDialect {
     final targetStr = tokens[1];
     final direct = Ipv4Address.tryParse(targetStr);
 
-    void launchTrace(Ipv4Address target, CliJob cliJob) {
-      final traceJob = engine.startTraceroute(host.id, target);
-      cliJob.emitLine('');
-      cliJob.emitLine('Tracing route to $target over a maximum of 30 hops:');
-      cliJob.emitLine('');
-      traceJob.lineStream.listen(
-        (line) => cliJob.emitLine(line),
-        onDone: () {
-          cliJob.emitLine('');
-          cliJob.emitLine('Trace complete.');
-          cliJob.complete();
-        },
-      );
-    }
-
     if (direct != null) {
       final traceJob = engine.startTraceroute(host.id, direct);
       late final StreamSubscription<String> sub;
@@ -273,15 +258,40 @@ class HostCliDialect implements CliDialect {
     }
 
     final dns = engine.startDnsLookup(host.id, targetStr);
-    final cliJob = CliJob(onCancel: dns.cancel);
-    dns.lineStream.listen(
+    void Function() cancelActive = dns.cancel;
+    StreamSubscription<String>? traceSub;
+    late final StreamSubscription<String> dnsSub;
+    var cancelled = false;
+    final cliJob = CliJob(
+      onCancel: () {
+        cancelled = true;
+        cancelActive();
+        dnsSub.cancel();
+        traceSub?.cancel();
+      },
+    );
+    dnsSub = dns.lineStream.listen(
       (_) {},
       onDone: () {
+        if (cancelled) return;
         if (dns.resolvedIp == null) {
           cliJob.emitLine('Unable to resolve target system name $targetStr.');
           cliJob.complete();
         } else {
-          launchTrace(dns.resolvedIp!, cliJob);
+          final target = dns.resolvedIp!;
+          final traceJob = engine.startTraceroute(host.id, target);
+          cancelActive = traceJob.cancel;
+          cliJob.emitLine('');
+          cliJob.emitLine('Tracing route to $target over a maximum of 30 hops:');
+          cliJob.emitLine('');
+          traceSub = traceJob.lineStream.listen(
+            (line) => cliJob.emitLine(line),
+            onDone: () {
+              cliJob.emitLine('');
+              cliJob.emitLine('Trace complete.');
+              cliJob.complete();
+            },
+          );
         }
       },
     );

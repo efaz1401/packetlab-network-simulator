@@ -10,6 +10,11 @@ abstract base class PduPayload {
   /// Key-value header fields displayed in Inbound/Outbound PDU Details.
   Map<String, String> toHeaderFields();
 
+  /// Structured multi-layer sections displayed in PDU Details (e.g. IPv4 + UDP + DNS).
+  Map<String, Map<String, String>> toHeaderSections() => {
+        protocolType.name.toUpperCase(): toHeaderFields(),
+      };
+
   String get shortSummary;
 }
 
@@ -74,7 +79,7 @@ final class EthernetFrame extends LinkFrame {
           'Type': '0x${etherType.toRadixString(16).toUpperCase().padLeft(4, '0')}',
           'FCS': '0x00000000 (Valid)',
         },
-        payload.protocolType.name.toUpperCase(): payload.toHeaderFields(),
+        ...payload.toHeaderSections(),
       };
 }
 
@@ -94,6 +99,6 @@ final class HdlcFrame extends LinkFrame {
           'Protocol': '0x${etherType.toRadixString(16).toUpperCase().padLeft(4, '0')}',
           'FCS': '0x0000 (Valid)',
         },
-        payload.protocolType.name.toUpperCase(): payload.toHeaderFields(),
+        ...payload.toHeaderSections(),
       };
 }

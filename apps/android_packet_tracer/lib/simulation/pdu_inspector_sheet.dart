@@ -322,14 +322,7 @@ class _PduInspectorSheetState extends State<PduInspectorSheet> {
   }
 
   Widget _buildPduDetailsTab(BuildContext context, LinkFrame frame) {
-    final sections = <String, Map<String, String>>{
-      ...frame.toSectionedHeaderFields(),
-    };
-    final payload = frame.payload;
-    if (payload is Ipv4Packet) {
-      sections[payload.payload.protocolType.name.toUpperCase()] =
-          payload.payload.toHeaderFields();
-    }
+    final sections = frame.toSectionedHeaderFields();
 
     return ListView(
       padding: const EdgeInsets.all(14),

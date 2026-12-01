@@ -42,4 +42,21 @@ void main() {
     expect(ctrl.topology.devices.length, 1);
     ctrl.dispose();
   });
+
+  test('adding_note_after_loading_lab_preserves_loaded_notes', () async {
+    final tmp = await Directory.systemTemp.createTemp('apt_notes_');
+    addTearDown(() => tmp.delete(recursive: true));
+    final storage = LabStorageService(tmp);
+    final ctrl = WorkspaceController(startTicker: false);
+    ctrl.addNote(const Offset(40, 40), 'Existing Note');
+    final saved = storage.encodeController(ctrl, title: 'NoteLab');
+
+    final ctrl2 = WorkspaceController(startTicker: false);
+    expect(storage.loadFromJsonString(ctrl2, saved), isNull);
+    final added = ctrl2.addNote(const Offset(120, 120), 'Second Note');
+    expect(ctrl2.topology.notes.length, 2);
+    expect(added.id, 'note_2');
+    ctrl.dispose();
+    ctrl2.dispose();
+  });
 }

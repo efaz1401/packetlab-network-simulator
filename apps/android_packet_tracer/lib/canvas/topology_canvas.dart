@@ -85,19 +85,54 @@ class _TopologyCanvasState extends State<TopologyCanvas> {
   Link? _hitTestLink(Offset point, Topology topology) {
     Link? closest;
     var bestDist = 18.0;
+    final segments = _computeLinkSegments(topology);
     for (final link in topology.links.values) {
-      final aDev = topology.devices[link.a.deviceId];
-      final bDev = topology.devices[link.b.deviceId];
-      if (aDev == null || bDev == null) continue;
-      final p1 = Offset(aDev.x, aDev.y);
-      final p2 = Offset(bDev.x, bDev.y);
-      final d = _pointToSegmentDistance(point, p1, p2);
+      final seg = segments[link.id];
+      if (seg == null) continue;
+      final d = _pointToSegmentDistance(point, seg.$1, seg.$2);
       if (d <= bestDist) {
         bestDist = d;
         closest = link;
       }
     }
     return closest;
+  }
+
+  /// Computes visual/hit-test endpoints `(p1, p2)` for every link, applying a
+  /// perpendicular offset when multiple parallel cables connect the same pair.
+  static Map<String, (Offset, Offset)> _computeLinkSegments(Topology topology) {
+    final groups = <(String, String), List<Link>>{};
+    for (final link in topology.links.values) {
+      final a = link.a.deviceId;
+      final b = link.b.deviceId;
+      final key = a.compareTo(b) <= 0 ? (a, b) : (b, a);
+      groups.putIfAbsent(key, () => <Link>[]).add(link);
+    }
+    final result = <String, (Offset, Offset)>{};
+    for (final entry in groups.entries) {
+      final group = entry.value..sort((x, y) => x.id.compareTo(y.id));
+      final firstDev = topology.devices[entry.key.$1];
+      final secondDev = topology.devices[entry.key.$2];
+      if (firstDev == null || secondDev == null) continue;
+      final dir = Offset(secondDev.x - firstDev.x, secondDev.y - firstDev.y);
+      final len = dir.distance == 0 ? 1.0 : dir.distance;
+      final unitPerp = Offset(-dir.dy / len, dir.dx / len);
+
+      for (var i = 0; i < group.length; i++) {
+        final link = group[i];
+        final aDev = topology.devices[link.a.deviceId];
+        final bDev = topology.devices[link.b.deviceId];
+        if (aDev == null || bDev == null) continue;
+        final shift = group.length == 1
+            ? Offset.zero
+            : unitPerp * ((i - (group.length - 1) / 2.0) * 20.0);
+        result[link.id] = (
+          Offset(aDev.x, aDev.y) + shift,
+          Offset(bDev.x, bDev.y) + shift,
+        );
+      }
+    }
+    return result;
   }
 
   static double _pointToSegmentDistance(Offset p, Offset a, Offset b) {
@@ -546,12 +581,12 @@ class _TopologyLinksPainter extends CustomPainter {
       }
     }
 
+    final segments = _TopologyCanvasState._computeLinkSegments(topology);
     for (final link in topology.links.values) {
-      final aDev = topology.devices[link.a.deviceId];
-      final bDev = topology.devices[link.b.deviceId];
-      if (aDev == null || bDev == null) continue;
-      final p1 = Offset(aDev.x, aDev.y);
-      final p2 = Offset(bDev.x, bDev.y);
+      final seg = segments[link.id];
+      if (seg == null) continue;
+      final p1 = seg.$1;
+      final p2 = seg.$2;
 
       _drawCable(canvas, p1, p2, link.cable);
       _drawLinkLight(

@@ -235,25 +235,86 @@ final class Ipv4Module implements ProtocolModule {
       ),
     ];
 
-    final egressPhys = dev.config.interfaces[resolved.egressInterface]?.parentInterfaceName ?? resolved.egressInterface;
-    engine.recordFrameEvent(
-      protocol: forwarded.protocolType,
-      lastDeviceId: peerId,
-      atDeviceId: dev.id,
-      ingressPortName: physPort,
-      egressPortNames: [egressPhys],
-      inboundFrame: frame,
-      outboundFrame: frame is HdlcFrame
-          ? HdlcFrame(etherType: 0x0800, payload: forwarded)
-          : EthernetFrame(
-              srcMac: dev.macFor(resolved.egressInterface),
-              dstMac: dev.runtime.arp[resolved.nextHopIp]?.mac ?? MacAddress.broadcast,
-              etherType: 0x0800,
-              payload: forwarded,
+    final egressCfg = dev.config.interfaces[resolved.egressInterface];
+    final egressPhys = egressCfg?.parentInterfaceName ?? resolved.egressInterface;
+    final egressPortSpec = dev.tryPort(egressPhys);
+    final isSerialEgress = egressPortSpec?.media == PortMedia.serial;
+    final dot1qTag = (egressCfg != null &&
+            egressCfg.isSubInterface &&
+            !egressCfg.dot1qNative)
+        ? egressCfg.dot1qVlan
+        : null;
+
+    if (isSerialEgress) {
+      engine.recordFrameEvent(
+        protocol: forwarded.protocolType,
+        lastDeviceId: peerId,
+        atDeviceId: dev.id,
+        ingressPortName: physPort,
+        egressPortNames: [egressPhys],
+        inboundFrame: frame,
+        outboundFrame: HdlcFrame(etherType: 0x0800, payload: forwarded),
+        inLayers: inLayers,
+        outLayers: outLayers,
+      );
+    } else {
+      final arpHit = dev.runtime.arp[resolved.nextHopIp];
+      final hasL2Target = resolved.nextHopIp.isBroadcast ||
+          resolved.nextHopIp.isMulticast ||
+          arpHit != null;
+      if (!hasL2Target) {
+        engine.recordFrameEvent(
+          protocol: forwarded.protocolType,
+          lastDeviceId: peerId,
+          atDeviceId: dev.id,
+          ingressPortName: physPort,
+          inboundFrame: frame,
+          inLayers: [
+            ...inLayers,
+            OsiLayerStep(
+              layerNumber: 2,
+              summary: 'ARP Unresolved for ${resolved.nextHopIp}',
+              details: [
+                'Next-hop ${resolved.nextHopIp} is not in ARP cache; router drops IPv4 packet and triggers ARP Request.',
+              ],
+              action: OsiAction.drop,
             ),
-      inLayers: inLayers,
-      outLayers: outLayers,
-    );
+          ],
+          dropped: true,
+          dropReason: 'ARP unresolved (sending ARP Request)',
+        );
+      } else {
+        final dstMac = resolved.nextHopIp.isBroadcast
+            ? MacAddress.broadcast
+            : (resolved.nextHopIp.isMulticast
+                ? MacAddress([
+                    0x01,
+                    0x00,
+                    0x5E,
+                    resolved.nextHopIp.octet1 & 0x7F,
+                    resolved.nextHopIp.octet2,
+                    resolved.nextHopIp.octet3,
+                  ])
+                : arpHit!.mac);
+        engine.recordFrameEvent(
+          protocol: forwarded.protocolType,
+          lastDeviceId: peerId,
+          atDeviceId: dev.id,
+          ingressPortName: physPort,
+          egressPortNames: [egressPhys],
+          inboundFrame: frame,
+          outboundFrame: EthernetFrame(
+            srcMac: dev.macFor(resolved.egressInterface),
+            dstMac: dstMac,
+            etherType: 0x0800,
+            payload: forwarded,
+            dot1qVlanId: dot1qTag,
+          ),
+          inLayers: inLayers,
+          outLayers: outLayers,
+        );
+      }
+    }
 
     _transmitOverInterface(
       dev,

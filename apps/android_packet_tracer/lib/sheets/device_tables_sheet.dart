@@ -182,10 +182,12 @@ class DeviceTablesSheet extends StatelessWidget {
         final ports = device.ports
             .where((p) {
               final c = device.config.interfaces[p.name];
+              final st = device.runtime.portState(p.name);
               return p.media == PortMedia.copper &&
                   c != null &&
                   !c.isRoutedPort &&
                   c.mode != SwitchportMode.trunk &&
+                  st.switchMode != OperationalSwitchMode.trunk &&
                   c.accessVlan == vid;
             })
             .map((p) => CiscoInterfaceParser.abbreviate(p.name))

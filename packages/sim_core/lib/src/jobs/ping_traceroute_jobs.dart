@@ -288,6 +288,10 @@ final class TracerouteJob implements SimJob {
       _finish();
       return;
     }
+    if (icmp.type == IcmpPacket.typeDestUnreachable) {
+      _finish();
+      return;
+    }
     engine.schedule(10, _probeNext);
   }
 

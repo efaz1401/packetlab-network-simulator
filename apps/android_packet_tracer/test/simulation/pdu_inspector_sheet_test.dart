@@ -61,4 +61,50 @@ void main() {
       expect(find.text('ARP Request broadcast'), findsOneWidget);
     },
   );
+
+  testWidgets(
+    'displays both IPv4 header fields and inner ICMP fields without overwriting',
+    (tester) async {
+      final icmpFrame = EthernetFrame(
+        srcMac: MacAddress.forPort('pc0', 'FastEthernet0'),
+        dstMac: MacAddress.forPort('pc1', 'FastEthernet0'),
+        etherType: 0x0800,
+        payload: Ipv4Packet(
+          srcIp: Ipv4Address.parse('192.168.1.10'),
+          dstIp: Ipv4Address.parse('192.168.1.11'),
+          ttl: 128,
+          protocol: 1,
+          payload: const IcmpPacket(
+            type: IcmpPacket.typeEchoRequest,
+            identifier: 7,
+            sequence: 1,
+          ),
+        ),
+      );
+      final evt = FrameEvent(
+        id: 'e2',
+        timestampMs: 5,
+        protocol: ProtocolType.icmp,
+        lastDeviceId: 'pc0',
+        atDeviceId: 'pc1',
+        ingressPortName: 'FastEthernet0',
+        egressPortNames: const [],
+        inboundFrame: icmpFrame,
+        outboundFrame: null,
+        inLayers: const [],
+        outLayers: const [],
+      );
+      await tester.pumpWidget(
+        MaterialApp(home: Scaffold(body: PduInspectorSheet(event: evt))),
+      );
+      await tester.tap(find.text('Inbound PDU'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('IPv4'), findsOneWidget);
+      expect(find.text('ICMP'), findsOneWidget);
+      expect(find.text('192.168.1.10'), findsOneWidget);
+      expect(find.text('192.168.1.11'), findsOneWidget);
+      expect(find.text('128'), findsOneWidget);
+    },
+  );
 }

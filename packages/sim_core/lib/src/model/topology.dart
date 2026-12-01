@@ -130,7 +130,20 @@ final class Topology {
         dce = b;
       }
     }
-    final linkId = id ?? 'lnk_${_nextLinkSeq++}';
+    final String linkId;
+    if (id != null) {
+      linkId = id;
+      final m = RegExp(r'^lnk_(\d+)$').firstMatch(id);
+      if (m != null) {
+        final parsed = int.parse(m.group(1)!);
+        if (parsed >= _nextLinkSeq) _nextLinkSeq = parsed + 1;
+      }
+    } else {
+      while (links.containsKey('lnk_$_nextLinkSeq')) {
+        _nextLinkSeq++;
+      }
+      linkId = 'lnk_${_nextLinkSeq++}';
+    }
     final link = Link(id: linkId, cable: cable, a: a, b: b, dce: dce);
     links[linkId] = link;
     recomputeLinkStates();
@@ -155,6 +168,12 @@ final class Topology {
         if (!dev.poweredOn || !adminUp || peer == null || !peer.device.poweredOn) {
           st.carrierUp = false;
           st.lineProtocolUp = false;
+          if ((dev.role == DeviceRole.l2Switch || dev.role == DeviceRole.l3Switch) &&
+              cfg != null &&
+              !cfg.isRoutedPort &&
+              cfg.mode != SwitchportMode.trunk) {
+            st.switchMode = OperationalSwitchMode.access;
+          }
           continue;
         }
         final peerCfg = peer.device.config.interfaces[peer.port.name];
@@ -165,6 +184,12 @@ final class Topology {
         if (!peerAdminUp) {
           st.carrierUp = false;
           st.lineProtocolUp = false;
+          if ((dev.role == DeviceRole.l2Switch || dev.role == DeviceRole.l3Switch) &&
+              cfg != null &&
+              !cfg.isRoutedPort &&
+              cfg.mode != SwitchportMode.trunk) {
+            st.switchMode = OperationalSwitchMode.access;
+          }
           continue;
         }
         st.carrierUp = true;
@@ -180,7 +205,7 @@ final class Topology {
               !cfg.isRoutedPort) {
             if (cfg.mode == SwitchportMode.trunk) {
               st.switchMode = OperationalSwitchMode.trunk;
-            } else if (cfg.mode == SwitchportMode.access) {
+            } else if (cfg.mode == SwitchportMode.access || cfg.nonegotiate) {
               st.switchMode = OperationalSwitchMode.access;
             }
           }

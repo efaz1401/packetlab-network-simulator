@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:cli_framework/cli_framework.dart';
 import 'package:flutter/material.dart';
@@ -168,51 +169,67 @@ class _IosTerminalSheetState extends State<IosTerminalSheet> {
     final insetBottom = MediaQuery.viewInsetsOf(context).bottom;
     final jobRunning = _session.isJobRunning;
 
-    return Padding(
-      padding: EdgeInsets.only(bottom: insetBottom),
-      child: Container(
-        color: const Color(0xFF0D1117),
-        child: SafeArea(
-          top: !widget.embedded,
-          child: Column(
-            children: [
-              // Compact header
-              Container(
-                color: const Color(0xFF161B22),
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                child: Row(
-                  children: [
-                    const Icon(
-                      Icons.terminal,
-                      color: Color(0xFF58A6FF),
-                      size: 18,
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        '${widget.device.displayName} — IOS CLI',
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontWeight: FontWeight.w600,
-                          fontSize: 13,
-                        ),
-                        overflow: TextOverflow.ellipsis,
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final available = constraints.maxHeight;
+        final effectiveBottom = available.isFinite
+            ? math.min(insetBottom, math.max(0.0, available - 180.0))
+            : insetBottom;
+        final usableHeight =
+            available.isFinite ? (available - effectiveBottom) : double.infinity;
+        final compact = usableHeight < 210.0;
+        return Padding(
+          padding: EdgeInsets.only(bottom: effectiveBottom),
+          child: Container(
+            color: const Color(0xFF0D1117),
+            child: SafeArea(
+              top: !widget.embedded,
+              child: Column(
+                children: [
+                  // Compact header (hidden automatically in cramped landscape + keyboard)
+                  if (!compact)
+                    Container(
+                      color: const Color(0xFF161B22),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 6,
+                      ),
+                      child: Row(
+                        children: [
+                          const Icon(
+                            Icons.terminal,
+                            color: Color(0xFF58A6FF),
+                            size: 18,
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              '${widget.device.displayName} — IOS CLI',
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontWeight: FontWeight.w600,
+                                fontSize: 13,
+                              ),
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                          TextButton.icon(
+                            onPressed: jobRunning ? null : _showPasteDialog,
+                            icon: const Icon(Icons.paste, size: 16),
+                            label: const Text('Paste'),
+                          ),
+                          if (!widget.embedded)
+                            IconButton(
+                              tooltip: 'Close CLI',
+                              icon: const Icon(
+                                Icons.close,
+                                color: Colors.white70,
+                              ),
+                              onPressed: () => Navigator.of(context).pop(),
+                            ),
+                        ],
                       ),
                     ),
-                    TextButton.icon(
-                      onPressed: jobRunning ? null : _showPasteDialog,
-                      icon: const Icon(Icons.paste, size: 16),
-                      label: const Text('Paste'),
-                    ),
-                    if (!widget.embedded)
-                      IconButton(
-                        tooltip: 'Close CLI',
-                        icon: const Icon(Icons.close, color: Colors.white70),
-                        onPressed: () => Navigator.of(context).pop(),
-                      ),
-                  ],
-                ),
-              ),
               // Scrollback output
               Expanded(
                 child: ListView.builder(
@@ -274,6 +291,9 @@ class _IosTerminalSheetState extends State<IosTerminalSheet> {
                     ),
                     IconButton(
                       tooltip: 'Send command',
+                      visualDensity: compact
+                          ? VisualDensity.compact
+                          : VisualDensity.standard,
                       icon: const Icon(Icons.keyboard_return, color: Color(0xFF58A6FF)),
                       onPressed: jobRunning ? null : () => _submit(_input.text),
                     ),
@@ -283,7 +303,7 @@ class _IosTerminalSheetState extends State<IosTerminalSheet> {
               // Pinned mobile CLI accessory bar
               Container(
                 color: const Color(0xFF21262D),
-                height: 44,
+                height: compact ? 36 : 44,
                 child: ListView(
                   scrollDirection: Axis.horizontal,
                   padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
@@ -346,6 +366,8 @@ class _IosTerminalSheetState extends State<IosTerminalSheet> {
           ),
         ),
       ),
+        );
+      },
     );
   }
 }

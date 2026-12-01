@@ -459,9 +459,12 @@ class CiscoConfigCommands {
                   minInt: 1,
                   maxInt: 65535,
                   help: 'Process ID',
-                  handler: (_, _) {
-                    d.device.config.ospf = null;
-                    OspfModule.clearForDevice(d.device);
+                  handler: (_, args) {
+                    final pid = int.parse(args['pid']!);
+                    if (d.device.config.ospf?.processId == pid) {
+                      d.device.config.ospf = null;
+                      OspfModule.clearForDevice(d.device);
+                    }
                     return '';
                   },
                 ),
@@ -753,6 +756,9 @@ class CiscoConfigCommands {
                     ..ipFromDhcp = true
                     ..ip = null
                     ..mask = null;
+                  if (d.device.runtime.portState(name).lineProtocolUp) {
+                    d.engine.startDhcpRenew(d.device.id, name);
+                  }
                 }
                 return '';
               },
@@ -1776,6 +1782,10 @@ class CiscoConfigCommands {
         msgs.add(
           '%LINEPROTO-5-UPDOWN: Line protocol on Interface $name, changed state to up',
         );
+        final cfg = d.device.config.interfaces[name];
+        if (cfg != null && cfg.ipFromDhcp && cfg.ip == null) {
+          d.engine.startDhcpRenew(d.device.id, name);
+        }
       } else if (shutdown) {
         msgs.add(
           '%LINEPROTO-5-UPDOWN: Line protocol on Interface $name, changed state to down',

@@ -27,7 +27,12 @@ final class UdpDatagram extends PduPayload {
         'Source Port': '$srcPort',
         'Destination Port': '$dstPort',
         'Payload': payload.shortSummary,
-        ...payload.toHeaderFields(),
+      };
+
+  @override
+  Map<String, Map<String, String>> toHeaderSections() => {
+        'UDP': toHeaderFields(),
+        ...payload.toHeaderSections(),
       };
 }
 
@@ -79,7 +84,12 @@ final class TcpSegment extends PduPayload {
         'Flags': flagsText,
         'Seq': '$seq',
         'Ack': '$ackNum',
-        if (payload != null) ...payload!.toHeaderFields(),
+      };
+
+  @override
+  Map<String, Map<String, String>> toHeaderSections() => {
+        'TCP': toHeaderFields(),
+        if (payload != null) ...payload!.toHeaderSections(),
       };
 }
 

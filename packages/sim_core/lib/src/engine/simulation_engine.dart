@@ -385,10 +385,14 @@ final class SimulationEngine {
   }
 
   int stepBackward() {
-    if (_cursorIndex > 0) {
-      _cursorIndex--;
-    } else {
+    if (_cursorIndex < 0 || _historyLog.isEmpty) {
       _cursorIndex = -1;
+      notifyChanged();
+      return _cursorIndex;
+    }
+    final curTs = _historyLog[_cursorIndex].timestampMs;
+    while (_cursorIndex >= 0 && _historyLog[_cursorIndex].timestampMs == curTs) {
+      _cursorIndex--;
     }
     notifyChanged();
     return _cursorIndex;
@@ -560,6 +564,15 @@ final class SimulationEngine {
       }
     }
     return null;
+  }
+
+  /// Stops and recreates the protocol stack for a single device (e.g. after IOS `reload`).
+  void restartStack(String deviceId) {
+    final prev = _stacks.remove(deviceId);
+    prev?.stopAll(this);
+    topology.recomputeLinkStates();
+    syncStacks();
+    notifyChanged();
   }
 
   void powerCycleAll() {

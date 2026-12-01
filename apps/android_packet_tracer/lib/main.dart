@@ -255,12 +255,14 @@ class _WorkspaceScreenState extends State<WorkspaceScreen>
   }
 
   Future<void> _openCli(DeviceNode device) async {
+    final isLandscape =
+        MediaQuery.orientationOf(context) == Orientation.landscape;
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
       builder: (_) => FractionallySizedBox(
-        heightFactor: 0.88,
+        heightFactor: isLandscape ? 0.98 : 0.88,
         child: IosTerminalSheet(controller: _controller, device: device),
       ),
     );

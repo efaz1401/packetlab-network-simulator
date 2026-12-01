@@ -441,7 +441,9 @@ class WorkspaceController extends ChangeNotifier {
     String text, {
     String colorHex = '#FFF59D',
   }) {
-    _noteCounter++;
+    do {
+      _noteCounter++;
+    } while (topology.notes.any((n) => n.id == 'note_$_noteCounter'));
     final note = CanvasNote(
       id: 'note_$_noteCounter',
       x: position.dx,
@@ -511,6 +513,15 @@ class WorkspaceController extends ChangeNotifier {
     _realtimePaused = false;
     labTitle = title;
     labInstructions = instructions;
+    _noteCounter = 0;
+    for (final n in nextTopology.notes) {
+      final m = RegExp(r'^note_(\d+)$').firstMatch(n.id);
+      if (m != null) {
+        final parsed = int.parse(m.group(1)!);
+        if (parsed > _noteCounter) _noteCounter = parsed;
+      }
+    }
+    engine.dispose();
     topology = nextTopology;
     topology.recomputeLinkStates();
     engine = SimulationEngine(topology, seed: seed);
@@ -548,6 +559,7 @@ class WorkspaceController extends ChangeNotifier {
     for (final h in _hostClis.values) {
       h.dispose();
     }
+    engine.dispose();
     super.dispose();
   }
 }

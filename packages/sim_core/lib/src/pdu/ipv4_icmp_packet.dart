@@ -41,7 +41,12 @@ final class Ipv4Packet extends PduPayload {
         'Protocol': '$protocol (${_protoName(protocol)})',
         'Source IP': srcIp.toString(),
         'Destination IP': dstIp.toString(),
-        ...payload.toHeaderFields(),
+      };
+
+  @override
+  Map<String, Map<String, String>> toHeaderSections() => {
+        'IPv4': toHeaderFields(),
+        ...payload.toHeaderSections(),
       };
 
   static String _protoName(int p) => switch (p) {

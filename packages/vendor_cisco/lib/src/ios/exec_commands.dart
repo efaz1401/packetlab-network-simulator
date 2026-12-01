@@ -29,6 +29,7 @@ class CiscoExecCommands {
     ),
     _pingNode(d),
     _tracerouteNode(d),
+    _telnetNode(d),
     CommandNode.keyword(
       'show',
       help: 'Show running system information',
@@ -71,6 +72,7 @@ class CiscoExecCommands {
     ),
     _pingNode(d),
     _tracerouteNode(d),
+    _telnetNode(d),
     CommandNode.keyword(
       'show',
       help: 'Show running system information',
@@ -243,6 +245,20 @@ class CiscoExecCommands {
         help: 'Destination IPv4 address',
         handler: (ctx, args) =>
             _startTraceroute(d, ctx.userData! as TerminalSession, args['target']!),
+      ),
+    ],
+  );
+
+  static CommandNode _telnetNode(CiscoIosDialect d) => CommandNode.keyword(
+    'telnet',
+    help: 'Open a telnet connection',
+    children: [
+      CommandNode.arg(
+        'target',
+        kind: ArgKind.ipv4,
+        help: 'IPv4 address of remote host',
+        handler: (ctx, args) =>
+            _startTelnet(d, ctx.userData! as TerminalSession, args['target']!),
       ),
     ],
   );
@@ -450,6 +466,64 @@ class CiscoExecCommands {
       onDone: () => cliJob.complete(),
     );
 
+    session.startJob(cliJob);
+    return '';
+  }
+
+  static String _startTelnet(
+    CiscoIosDialect d,
+    TerminalSession session,
+    String targetStr,
+  ) {
+    final targetIp = Ipv4Address.parse(targetStr);
+    final probe = d.engine.startTelnetProbe(d.device.id, targetIp);
+    late final StreamSubscription<String> sub;
+    final cliJob = CliJob(
+      onCancel: () {
+        probe.cancel();
+        sub.cancel();
+      },
+    );
+    cliJob.emitLine('Trying $targetIp ...');
+    sub = probe.lineStream.listen(
+      (_) {},
+      onDone: () {
+        if (!probe.connected || probe.targetDeviceId == null) {
+          cliJob.emitLine(probe.error ?? '% Connection timed out; remote host not responding');
+          cliJob.complete();
+          return;
+        }
+        final targetDev = d.topology.devices[probe.targetDeviceId!];
+        if (targetDev == null) {
+          cliJob.emitLine('% Connection closed by foreign host');
+          cliJob.complete();
+          return;
+        }
+        final vty = targetDev.config.lines['vty 0 4'] ?? LineConfig();
+        if (vty.login && (vty.password == null || vty.password!.isEmpty)) {
+          cliJob.emitLine('Open');
+          cliJob.emitLine('Password required, but none set');
+          cliJob.emitLine('[Connection to $targetIp closed by foreign host]');
+          cliJob.complete();
+          return;
+        }
+        cliJob.emitLine('Open');
+        if (vty.login) {
+          cliJob.emitLine('');
+          cliJob.emitLine('User Access Verification');
+        }
+        d.attachTelnet(
+          CiscoIosDialect(
+            device: targetDev,
+            topology: d.topology,
+            engine: d.engine,
+            isTelnetSession: true,
+            requireVtyPassword: vty.login ? vty.password : null,
+          ),
+        );
+        cliJob.complete();
+      },
+    );
     session.startJob(cliJob);
     return '';
   }

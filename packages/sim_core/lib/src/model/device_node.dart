@@ -70,7 +70,11 @@ final class DeviceNode {
   }
 
   void reload() {
-    config = (startupConfig ?? factoryConfig).copy();
+    if (role == DeviceRole.router ||
+        role == DeviceRole.l2Switch ||
+        role == DeviceRole.l3Switch) {
+      config = (startupConfig ?? factoryConfig).copy();
+    }
     runtime.clear();
   }
 }

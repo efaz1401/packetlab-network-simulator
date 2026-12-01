@@ -65,6 +65,11 @@ class CiscoIosDialect implements CliDialect {
 
   _AuthPrompt _authPrompt = _AuthPrompt.none;
   int _authAttempts = 0;
+  CiscoIosDialect? _telnetDialect;
+
+  void attachTelnet(CiscoIosDialect remote) {
+    _telnetDialect = remote;
+  }
 
   late final CommandTree _userExecTree;
   late final CommandTree _privExecTree;
@@ -95,7 +100,8 @@ class CiscoIosDialect implements CliDialect {
       device.config.lines.putIfAbsent(activeLine, () => LineConfig());
 
   @override
-  bool get isAwaitingPassword => _authPrompt != _AuthPrompt.none;
+  bool get isAwaitingPassword =>
+      _telnetDialect?.isAwaitingPassword ?? (_authPrompt != _AuthPrompt.none);
 
   @override
   String get bootBanner {
@@ -112,6 +118,7 @@ class CiscoIosDialect implements CliDialect {
 
   @override
   String get prompt {
+    if (_telnetDialect != null) return _telnetDialect!.prompt;
     if (isAwaitingPassword) return 'Password: ';
     final h = device.config.hostname;
     switch (mode) {
@@ -239,7 +246,7 @@ class CiscoIosDialect implements CliDialect {
 
   String handleReload() {
     device.reload();
-    topology.recomputeLinkStates();
+    engine.restartStack(device.id);
     reset();
     return 'Proceed with reload? [confirm]\nReloading system...';
   }
@@ -301,6 +308,14 @@ class CiscoIosDialect implements CliDialect {
 
   @override
   String execute(String line, TerminalSession session) {
+    if (_telnetDialect != null) {
+      final out = _telnetDialect!.execute(line, session);
+      if (_telnetDialect!.sessionClosed) {
+        _telnetDialect = null;
+      }
+      return out;
+    }
+
     if (_authPrompt == _AuthPrompt.enablePassword) {
       final expected =
           device.config.enableSecret ?? device.config.enablePassword;
@@ -386,13 +401,19 @@ class CiscoIosDialect implements CliDialect {
   }
 
   @override
-  TabCompleteResult tabComplete(String input) => _currentTree.complete(input);
+  TabCompleteResult tabComplete(String input) =>
+      _telnetDialect?.tabComplete(input) ?? _currentTree.complete(input);
 
   @override
-  List<CliHelpItem> contextHelp(String input) => _currentTree.helpFor(input);
+  List<CliHelpItem> contextHelp(String input) =>
+      _telnetDialect?.contextHelp(input) ?? _currentTree.helpFor(input);
 
   @override
   void ctrlZ(TerminalSession session) {
+    if (_telnetDialect != null) {
+      _telnetDialect!.ctrlZ(session);
+      return;
+    }
     if (_authPrompt != _AuthPrompt.none) {
       _authPrompt = _AuthPrompt.none;
       _authAttempts = 0;
@@ -406,6 +427,10 @@ class CiscoIosDialect implements CliDialect {
 
   @override
   void ctrlC(TerminalSession session) {
+    if (_telnetDialect != null) {
+      _telnetDialect!.ctrlC(session);
+      return;
+    }
     if (_authPrompt != _AuthPrompt.none) {
       _authPrompt = _AuthPrompt.none;
       _authAttempts = 0;
@@ -418,6 +443,7 @@ class CiscoIosDialect implements CliDialect {
 
   @override
   void reset() {
+    _telnetDialect = null;
     mode = IosMode.userExec;
     activeInterface = null;
     activeInterfaceRange = const [];

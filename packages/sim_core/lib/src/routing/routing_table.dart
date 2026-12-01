@@ -59,8 +59,14 @@ final class RoutingTable {
         );
       }
 
-      // 3. Dynamic routes (RIP / OSPF) from runtime.
-      list.addAll(dev.runtime.dynamicRoutes);
+      // 3. Dynamic routes (RIP / OSPF) from runtime (only if egress interface is up).
+      for (final dr in dev.runtime.dynamicRoutes) {
+        if (dr.egressInterface != null &&
+            !dev.runtime.portState(dr.egressInterface!).lineProtocolUp) {
+          continue;
+        }
+        list.add(dr);
+      }
     } else {
       // End host / L2 switch default gateway.
       final gw = dev.config.host?.gateway ?? dev.config.defaultGateway;

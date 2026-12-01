@@ -12,8 +12,8 @@ Use this script to present **Android Packet Tracer Beta** live on an Android pho
 ---
 
 ## Minute 0:00 – 1:00 | Live Build & Realistic Link Lights (L1/L2)
-1. Tap **+ Devices** to open the bottom sheet drawer. Show the search filter (`2960`, `1941`, `PC`) and tap **Cisco 1941**, **Catalyst 2960**, and **2× PC-PT** to drop them onto the canvas.
-2. Drag devices into a clean triangle, toggle **Port Labels** on the top bar, and wire them using **Auto-Connect** (tap a device → **Wire** → pick port).
+1. Tap **+ Devices** to open the bottom sheet drawer. Show the search filter (`2960`, `1941`, `PC`) and tap **Cisco 1941**, **Catalyst 2960**, and **2× PC** to drop them onto the canvas.
+2. Drag devices into a clean triangle, toggle **Port Labels** on the top bar, and wire them using **Auto-Connect** (tap a device → **Connect** → pick port).
 3. Point out the realistic **link-status lights**:
    - **Red** on Router `GigabitEthernet0/0` (administratively shutdown by default, just like real Cisco IOS).
    - **Amber** on Switch ports while 802.1D Spanning Tree transitions through Listening/Learning (`15s + 15s`).
@@ -48,7 +48,7 @@ Use this script to present **Android Packet Tracer Beta** live on an Android pho
    - Show the collapsible **Lab Instructions** banner and movable yellow subnet notes on the canvas.
    - Tap **+30s** twice, open **R0 → Tables**, and show the live **OSPF Neighbors (`FULL/  -`)** and color-coded **Routing Table (`C`/`S`/`R`/`O`)**.
    - Open **PC-DHCP → Desktop → Command Prompt**, run `ipconfig /renew` (real 4-way DHCP DORA), then `ping 192.168.20.10`.
-3. Optionally load **05 — Redundant STP Loop + DNS & Web Server**, press **+30s** twice to show one redundant link turning **Amber (`Altn BLK`)**, and open **PC0 → Desktop → Web Browser** to load `http://web.lab.local/index.html`.
+3. Optionally load **05 — Redundant STP Loop + DNS & Web Server**, press **+30s** twice to show one redundant link turning **Amber (`Altn BLK`)**, and open **PC0 → Desktop → Web Browser** to load `http://web.lab.local/index.html` from **Server**.
 
 ---
 

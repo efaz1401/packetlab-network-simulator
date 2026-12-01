@@ -89,6 +89,39 @@ void main() {
     );
   });
 
+  testWidgets('IosTerminalSheet renders cleanly in landscape with active soft keyboard', (
+    tester,
+  ) async {
+    final ctrl = WorkspaceController(startTicker: false);
+    final r0 = ctrl.addDeviceFromTemplate('cisco', 'cisco_1941', const Offset(100, 100));
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+      ctrl.dispose();
+    });
+    tester.view.physicalSize = const Size(800, 360);
+    tester.view.devicePixelRatio = 1.0;
+
+    await tester.pumpWidget(
+      MediaQuery(
+        data: const MediaQueryData(
+          size: Size(800, 360),
+          viewInsets: EdgeInsets.only(bottom: 220),
+        ),
+        child: MaterialApp(
+          home: Scaffold(
+            body: FractionallySizedBox(
+              heightFactor: 0.88,
+              child: IosTerminalSheet(controller: ctrl, device: r0),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+  });
+
   test('twenty_device_topology_ticks_under_250ms', () {
     final ctrl = WorkspaceController(startTicker: false);
     final sw = ctrl.addDeviceFromTemplate(
