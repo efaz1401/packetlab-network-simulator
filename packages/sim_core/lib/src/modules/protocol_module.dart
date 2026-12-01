@@ -14,6 +14,7 @@ import 'hub_module.dart';
 import 'icmp_module.dart';
 import 'ipv4_module.dart';
 import 'nic_module.dart';
+import 'rip_module.dart';
 import 'stp_module.dart';
 import 'switch_module.dart';
 import 'tcp_http_module.dart';
@@ -159,6 +160,10 @@ final class StackFactory {
       final dtp = DtpModule();
       final stp = StpModule();
       final cdp = CdpModule();
+      final rip = device.role == DeviceRole.l3Switch ? RipModule() : null;
+      if (rip != null) {
+        udp.onRip = rip.handleIngress;
+      }
       return DeviceStack(
         device: device,
         switchMod: sw,
@@ -176,11 +181,27 @@ final class StackFactory {
         onReceiveDtp: dtp.handleIngress,
         onReceiveStp: stp.handleIngress,
         onReceiveCdp: cdp.handleIngress,
-        modules: [sw, stp, dtp, cdp, nic, arp, ipv4, icmp, udp, dhcp, dns, tcpHttp],
+        modules: [
+          sw,
+          stp,
+          dtp,
+          cdp,
+          nic,
+          arp,
+          ipv4,
+          icmp,
+          udp,
+          dhcp,
+          dns,
+          tcpHttp,
+          if (rip != null) rip,
+        ],
       );
     }
     if (device.role == DeviceRole.router) {
       final cdp = CdpModule();
+      final rip = RipModule();
+      udp.onRip = rip.handleIngress;
       return DeviceStack(
         device: device,
         nic: nic,
@@ -195,7 +216,7 @@ final class StackFactory {
         onReceiveUdp: udp.handleIngress,
         onReceiveTcp: tcpHttp.handleIngress,
         onReceiveCdp: cdp.handleIngress,
-        modules: [cdp, nic, arp, ipv4, icmp, udp, dhcp, dns, tcpHttp],
+        modules: [cdp, nic, arp, ipv4, icmp, udp, dhcp, dns, tcpHttp, rip],
       );
     }
     return DeviceStack(

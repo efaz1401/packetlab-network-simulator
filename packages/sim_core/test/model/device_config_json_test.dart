@@ -142,4 +142,42 @@ void main() {
     expect(decoded.services!.dnsRecords.single.name, 'web.local');
     expect(decoded.services!.httpPages['/index.html'], '<h1>Hi</h1>');
   });
+
+  test('DeviceConfig JSON round-trips S5 RipConfig and OspfConfig fields', () {
+    final rtrCfg = DeviceConfig(
+      hostname: 'R-DYN',
+      rip: RipConfig(
+        version: 2,
+        autoSummary: false,
+        defaultInfoOriginate: true,
+        networks: [Ipv4Address.parse('10.0.0.0'), Ipv4Address.parse('192.168.1.0')],
+        passiveInterfaces: {'GigabitEthernet0/0'},
+      ),
+      ospf: OspfConfig(
+        processId: 1,
+        routerId: Ipv4Address.parse('1.1.1.1'),
+        defaultInfoOriginate: true,
+        networks: [
+          OspfNetworkStatement(
+            network: Ipv4Address.parse('10.0.0.0'),
+            wildcard: Ipv4Address.parse('0.0.0.3'),
+            area: 0,
+          ),
+        ],
+        passiveInterfaces: {'GigabitEthernet0/1'},
+      ),
+    );
+    final decoded = DeviceConfig.fromJson(rtrCfg.toJson());
+    expect(decoded.rip!.version, 2);
+    expect(decoded.rip!.autoSummary, isFalse);
+    expect(decoded.rip!.defaultInfoOriginate, isTrue);
+    expect(decoded.rip!.networks.map((e) => e.toString()), ['10.0.0.0', '192.168.1.0']);
+    expect(decoded.rip!.passiveInterfaces, {'GigabitEthernet0/0'});
+    expect(decoded.ospf!.processId, 1);
+    expect(decoded.ospf!.routerId.toString(), '1.1.1.1');
+    expect(decoded.ospf!.defaultInfoOriginate, isTrue);
+    expect(decoded.ospf!.networks.single.wildcard.toString(), '0.0.0.3');
+    expect(decoded.ospf!.networks.single.area, 0);
+    expect(decoded.ospf!.passiveInterfaces, {'GigabitEthernet0/1'});
+  });
 }

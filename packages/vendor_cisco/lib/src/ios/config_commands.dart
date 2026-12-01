@@ -121,6 +121,18 @@ class CiscoConfigCommands {
     ],
   );
 
+  static CommandNode _routerJumpNode(CiscoIosDialect d) => CommandNode.keyword(
+    'router',
+    help: 'Enable a routing process',
+    children: [
+      CommandNode.keyword(
+        'rip',
+        help: 'Routing Information Protocol (RIP)',
+        handler: (_, _) => d.enterRouterRip(),
+      ),
+    ],
+  );
+
   static CommandTree buildGlobalConfig(CiscoIosDialect d) => CommandTree([
     _exitNode(d, IosMode.privExec),
     _endNode(d),
@@ -330,6 +342,7 @@ class CiscoConfigCommands {
     _interfaceJumpNode(d),
     _lineJumpNode(d),
     _vlanJumpNode(d),
+    _routerJumpNode(d),
     CommandNode.keyword(
       'spanning-tree',
       help: 'Spanning Tree Subsystem',
@@ -409,6 +422,21 @@ class CiscoConfigCommands {
       'no',
       help: 'Negate a command or set its defaults',
       children: [
+        CommandNode.keyword(
+          'router',
+          help: 'Disable a routing process',
+          children: [
+            CommandNode.keyword(
+              'rip',
+              help: 'Remove RIP routing process',
+              handler: (_, _) {
+                d.device.config.rip = null;
+                RipModule.clearForDevice(d.device);
+                return '';
+              },
+            ),
+          ],
+        ),
         CommandNode.keyword(
           'vlan',
           help: 'Delete a VLAN',
@@ -639,6 +667,7 @@ class CiscoConfigCommands {
     _doNode(d),
     _interfaceJumpNode(d),
     _lineJumpNode(d),
+    _routerJumpNode(d),
     CommandNode.keyword(
       'description',
       help: 'Interface specific description',
@@ -1189,6 +1218,159 @@ class CiscoConfigCommands {
             d.currentDhcpPool?.dnsServer = Ipv4Address.parse(args['dns']!);
             return '';
           },
+        ),
+      ],
+    ),
+  ]);
+
+  static CommandTree buildRouterRipConfig(CiscoIosDialect d) => CommandTree([
+    _exitNode(d, IosMode.globalConfig),
+    _endNode(d),
+    _doNode(d),
+    _interfaceJumpNode(d),
+    _routerJumpNode(d),
+    CommandNode.keyword(
+      'version',
+      help: 'Set routing protocol version',
+      children: [
+        CommandNode.arg(
+          'ver',
+          kind: ArgKind.integer,
+          minInt: 1,
+          maxInt: 2,
+          help: 'RIP version (1 or 2)',
+          handler: (_, args) {
+            d.device.config.rip?.version = int.parse(args['ver']!);
+            return '';
+          },
+        ),
+      ],
+    ),
+    CommandNode.keyword(
+      'network',
+      help: 'Enable routing on an IP network',
+      children: [
+        CommandNode.arg(
+          'net',
+          kind: ArgKind.ipv4,
+          help: 'Classful network address',
+          handler: (_, args) {
+            final rip = d.device.config.rip;
+            if (rip == null) return '';
+            final net = RipModule.classfulNetwork(Ipv4Address.parse(args['net']!));
+            if (!rip.networks.contains(net)) {
+              rip.networks.add(net);
+            }
+            return '';
+          },
+        ),
+      ],
+    ),
+    CommandNode.keyword(
+      'auto-summary',
+      help: 'Enable automatic network number summarization',
+      handler: (_, _) {
+        d.device.config.rip?.autoSummary = true;
+        return '';
+      },
+    ),
+    CommandNode.keyword(
+      'default-information',
+      help: 'Control distribution of default information',
+      children: [
+        CommandNode.keyword(
+          'originate',
+          help: 'Distribute a default route',
+          handler: (_, _) {
+            d.device.config.rip?.defaultInfoOriginate = true;
+            return '';
+          },
+        ),
+      ],
+    ),
+    CommandNode.keyword(
+      'passive-interface',
+      help: 'Suppress routing updates on an interface',
+      children: [
+        CommandNode.rest(
+          'ifSpec',
+          help: 'Interface name',
+          handler: (_, args) {
+            final resolved = CiscoInterfaceParser.resolve(d.device, args['ifSpec']!);
+            if (resolved == null) return "% Invalid input detected at '^' marker.";
+            d.device.config.rip?.passiveInterfaces.add(resolved);
+            return '';
+          },
+        ),
+      ],
+    ),
+    CommandNode.keyword(
+      'no',
+      help: 'Negate a command or set its defaults',
+      children: [
+        CommandNode.keyword(
+          'auto-summary',
+          help: 'Disable automatic network number summarization',
+          handler: (_, _) {
+            d.device.config.rip?.autoSummary = false;
+            return '';
+          },
+        ),
+        CommandNode.keyword(
+          'version',
+          help: 'Reset RIP version to default',
+          handler: (_, _) {
+            d.device.config.rip?.version = 1;
+            return '';
+          },
+        ),
+        CommandNode.keyword(
+          'network',
+          help: 'Remove a network from RIP',
+          children: [
+            CommandNode.arg(
+              'net',
+              kind: ArgKind.ipv4,
+              help: 'Network address',
+              handler: (_, args) {
+                final rip = d.device.config.rip;
+                if (rip == null) return '';
+                final net = RipModule.classfulNetwork(Ipv4Address.parse(args['net']!));
+                rip.networks.remove(net);
+                return '';
+              },
+            ),
+          ],
+        ),
+        CommandNode.keyword(
+          'default-information',
+          help: 'Stop originating default route',
+          children: [
+            CommandNode.keyword(
+              'originate',
+              help: 'Stop originating default route',
+              handler: (_, _) {
+                d.device.config.rip?.defaultInfoOriginate = false;
+                return '';
+              },
+            ),
+          ],
+        ),
+        CommandNode.keyword(
+          'passive-interface',
+          help: 'Re-enable routing updates on an interface',
+          children: [
+            CommandNode.rest(
+              'ifSpec',
+              help: 'Interface name',
+              handler: (_, args) {
+                final resolved = CiscoInterfaceParser.resolve(d.device, args['ifSpec']!);
+                if (resolved == null) return "% Invalid input detected at '^' marker.";
+                d.device.config.rip?.passiveInterfaces.remove(resolved);
+                return '';
+              },
+            ),
+          ],
         ),
       ],
     ),
