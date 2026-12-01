@@ -96,6 +96,35 @@ final class RipModule implements ProtocolModule {
     return result;
   }
 
+  List<InterfaceConfig> _advertisedConnectedInterfaces(
+    DeviceNode dev,
+    RipConfig rip,
+    SimulationEngine engine,
+  ) {
+    final result = <InterfaceConfig>[];
+    for (final cfg in dev.config.interfaces.values) {
+      if (!_interfaceMatchesRip(cfg, rip)) continue;
+      if (dev.role == DeviceRole.l3Switch &&
+          !cfg.isSvi &&
+          !cfg.isLoopback &&
+          !cfg.isRoutedPort) {
+        continue;
+      }
+      if (cfg.isLoopback) {
+        result.add(cfg);
+        continue;
+      }
+      final physName = cfg.parentInterfaceName ?? cfg.name;
+      final hasLink = dev.tryPort(physName) != null &&
+          engine.topology.linkAt(PortRef(dev.id, physName)) != null;
+      if (hasLink && !dev.runtime.portState(cfg.name).lineProtocolUp) {
+        continue;
+      }
+      result.add(cfg);
+    }
+    return result;
+  }
+
   void _syncDynamicRoutes(DeviceNode dev) {
     dev.runtime.dynamicRoutes.removeWhere((r) => r.source == RouteSource.rip);
     for (final r in dev.runtime.rip.learned.values) {
@@ -220,7 +249,7 @@ final class RipModule implements ProtocolModule {
       final seenKeys = <(Ipv4Address, SubnetMask)>{};
 
       // 1. Advertise active RIP-participating connected subnets (excluding egress itself).
-      for (final other in activeIfaces) {
+      for (final other in _advertisedConnectedInterfaces(dev, rip, engine)) {
         if (other.name == egress.name) continue;
         final otherIp = other.ip!;
         var net = other.mask!.networkOf(otherIp);
