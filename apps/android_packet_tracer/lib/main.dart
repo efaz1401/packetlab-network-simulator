@@ -6,6 +6,7 @@ import 'desktop/pc_desktop_sheet.dart';
 import 'sheets/cable_inspect_sheet.dart';
 import 'sheets/component_drawer_sheet.dart';
 import 'sheets/port_picker_sheet.dart';
+import 'simulation/event_list_drawer.dart';
 import 'simulation/packet_animation_layer.dart';
 import 'simulation/simulation_bar.dart';
 import 'state/workspace_controller.dart';
@@ -223,6 +224,21 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
     }
   }
 
+  Future<void> _openEventList() async {
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (_) => FractionallySizedBox(
+        heightFactor: 0.78,
+        child: EventListDrawer(
+          controller: _controller,
+          onInspectEvent: (_) {},
+        ),
+      ),
+    );
+  }
+
   void _showMessage(String msg) {
     if (!mounted) return;
     ScaffoldMessenger.of(context)
@@ -312,7 +328,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
               ),
               SimulationBar(
                 controller: _controller,
-                onOpenEvents: () {},
+                onOpenEvents: _openEventList,
               ),
             ],
           ),
