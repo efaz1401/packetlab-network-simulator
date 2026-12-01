@@ -175,6 +175,15 @@ final class Topology {
           st.lineProtocolUp = dceClock != null && dceClock > 0;
         } else {
           st.lineProtocolUp = true;
+          if ((dev.role == DeviceRole.l2Switch || dev.role == DeviceRole.l3Switch) &&
+              cfg != null &&
+              !cfg.isRoutedPort) {
+            if (cfg.mode == SwitchportMode.trunk) {
+              st.switchMode = OperationalSwitchMode.trunk;
+            } else if (cfg.mode == SwitchportMode.access) {
+              st.switchMode = OperationalSwitchMode.access;
+            }
+          }
         }
       }
 

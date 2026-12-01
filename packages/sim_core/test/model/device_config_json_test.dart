@@ -44,4 +44,56 @@ void main() {
     expect(cfg.hostname, 'R1');
     expect(clone.hostname, 'R2');
   });
+
+  test('DeviceConfig JSON round-trips all S3 switching, VLAN, trunk, and STP fields', () {
+    final swCfg = DeviceConfig(
+      hostname: 'SW1',
+      vlans: {1: 'default', 10: 'SALES', 20: 'ENG'},
+      stpPriority: 4096,
+      ipRouting: true,
+      interfaces: {
+        'FastEthernet0/1': InterfaceConfig(
+          name: 'FastEthernet0/1',
+          adminUp: true,
+          mode: SwitchportMode.access,
+          accessVlan: 10,
+          portFast: true,
+        ),
+        'GigabitEthernet0/1': InterfaceConfig(
+          name: 'GigabitEthernet0/1',
+          adminUp: true,
+          mode: SwitchportMode.trunk,
+          nonegotiate: true,
+          nativeVlan: 99,
+          trunkAllowed: {10, 20, 99},
+        ),
+        'GigabitEthernet0/2': InterfaceConfig(
+          name: 'GigabitEthernet0/2',
+          adminUp: true,
+          isRoutedPort: true,
+          ip: Ipv4Address.parse('10.1.1.1'),
+          mask: SubnetMask.fromPrefixLength(30),
+        ),
+        'GigabitEthernet0/0.10': InterfaceConfig(
+          name: 'GigabitEthernet0/0.10',
+          adminUp: true,
+          dot1qVlan: 10,
+          dot1qNative: true,
+        ),
+      },
+    );
+    final decoded = DeviceConfig.fromJson(swCfg.toJson());
+    expect(decoded.vlans, {1: 'default', 10: 'SALES', 20: 'ENG'});
+    expect(decoded.stpPriority, 4096);
+    expect(decoded.interfaces['FastEthernet0/1']!.mode, SwitchportMode.access);
+    expect(decoded.interfaces['FastEthernet0/1']!.accessVlan, 10);
+    expect(decoded.interfaces['FastEthernet0/1']!.portFast, isTrue);
+    expect(decoded.interfaces['GigabitEthernet0/1']!.mode, SwitchportMode.trunk);
+    expect(decoded.interfaces['GigabitEthernet0/1']!.nonegotiate, isTrue);
+    expect(decoded.interfaces['GigabitEthernet0/1']!.nativeVlan, 99);
+    expect(decoded.interfaces['GigabitEthernet0/1']!.trunkAllowed, {10, 20, 99});
+    expect(decoded.interfaces['GigabitEthernet0/2']!.isRoutedPort, isTrue);
+    expect(decoded.interfaces['GigabitEthernet0/0.10']!.dot1qVlan, 10);
+    expect(decoded.interfaces['GigabitEthernet0/0.10']!.dot1qNative, isTrue);
+  });
 }

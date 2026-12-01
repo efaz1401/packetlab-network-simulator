@@ -6,6 +6,7 @@ import '../model/enums.dart';
 import '../pdu/ipv4_icmp_packet.dart';
 import '../pdu/link_frame.dart';
 import 'arp_module.dart';
+import 'dtp_module.dart';
 import 'hub_module.dart';
 import 'icmp_module.dart';
 import 'ipv4_module.dart';
@@ -134,6 +135,7 @@ final class StackFactory {
     final icmp = IcmpModule();
     if (device.role == DeviceRole.l2Switch || device.role == DeviceRole.l3Switch) {
       final sw = SwitchModule();
+      final dtp = DtpModule();
       return DeviceStack(
         device: device,
         switchMod: sw,
@@ -142,7 +144,8 @@ final class StackFactory {
         ipv4: ipv4,
         icmp: icmp,
         onReceiveIpv4: ipv4.handleIngress,
-        modules: [sw, nic, arp, ipv4, icmp],
+        onReceiveDtp: dtp.handleIngress,
+        modules: [sw, dtp, nic, arp, ipv4, icmp],
       );
     }
     return DeviceStack(
