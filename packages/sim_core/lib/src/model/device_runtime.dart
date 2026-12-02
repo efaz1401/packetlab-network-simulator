@@ -230,6 +230,7 @@ final class DeviceRuntime {
   HostLease? hostLease;
   final RipRuntime rip = RipRuntime();
   final OspfRuntime ospf = OspfRuntime();
+  final Map<String, Map<int, int>> aclHits = <String, Map<int, int>>{};
   String? ipConflictWarning;
 
   OperationalPortState portState(String name) =>
@@ -247,6 +248,7 @@ final class DeviceRuntime {
     hostLease = null;
     rip.clear();
     ospf.clear();
+    aclHits.clear();
     ipConflictWarning = null;
   }
 }

@@ -357,6 +357,76 @@ class CiscoConfigCommands {
             ),
           ],
         ),
+        CommandNode.keyword(
+          'access-list',
+          help: 'Named access-list',
+          children: [
+            CommandNode.keyword(
+              'standard',
+              help: 'Standard Access List',
+              children: [
+                CommandNode.arg(
+                  'name',
+                  help: 'Access list name or number',
+                  handler: (_, args) => d.enterNamedAcl(args['name']!, AclType.standard),
+                ),
+              ],
+            ),
+            CommandNode.keyword(
+              'extended',
+              help: 'Extended Access List',
+              children: [
+                CommandNode.arg(
+                  'name',
+                  help: 'Access list name or number',
+                  handler: (_, args) => d.enterNamedAcl(args['name']!, AclType.extended),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ],
+    ),
+    CommandNode.keyword(
+      'access-list',
+      help: 'Add an access list entry',
+      children: [
+        CommandNode.arg(
+          'aclId',
+          kind: ArgKind.integer,
+          minInt: 1,
+          maxInt: 99,
+          displayToken: '<1-99>',
+          help: 'IP standard access list',
+          children: [
+            _stdActionNode(
+              AclAction.permit,
+              (args, entry) => _mutateAclEntry(d, args['aclId']!, AclType.standard, entry),
+            ),
+            _stdActionNode(
+              AclAction.deny,
+              (args, entry) => _mutateAclEntry(d, args['aclId']!, AclType.standard, entry),
+            ),
+          ],
+        ),
+        CommandNode.arg(
+          'aclId',
+          kind: ArgKind.integer,
+          minInt: 100,
+          maxInt: 199,
+          displayToken: '<100-199>',
+          help: 'IP extended access list',
+          children: [
+            _extActionNode(
+              AclAction.permit,
+              (args, entry) => _mutateAclEntry(d, args['aclId']!, AclType.extended, entry),
+            ),
+            _extActionNode(
+              AclAction.deny,
+              (args, entry) => _mutateAclEntry(d, args['aclId']!, AclType.extended, entry),
+            ),
+          ],
+        ),
       ],
     ),
     _interfaceJumpNode(d),
@@ -671,6 +741,49 @@ class CiscoConfigCommands {
                 ),
               ],
             ),
+            CommandNode.keyword(
+              'access-list',
+              help: 'Remove a named access-list',
+              children: [
+                CommandNode.keyword(
+                  'standard',
+                  help: 'Standard Access List',
+                  children: [
+                    CommandNode.arg(
+                      'name',
+                      help: 'Access list name or number',
+                      handler: (_, args) => _removeAcl(d, args['name']!, expectedType: AclType.standard),
+                    ),
+                  ],
+                ),
+                CommandNode.keyword(
+                  'extended',
+                  help: 'Extended Access List',
+                  children: [
+                    CommandNode.arg(
+                      'name',
+                      help: 'Access list name or number',
+                      handler: (_, args) => _removeAcl(d, args['name']!, expectedType: AclType.extended),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ],
+        ),
+        CommandNode.keyword(
+          'access-list',
+          help: 'Remove a numbered access-list',
+          children: [
+            CommandNode.arg(
+              'aclId',
+              kind: ArgKind.integer,
+              minInt: 1,
+              maxInt: 199,
+              displayToken: '<1-199>',
+              help: 'Access list number',
+              handler: (_, args) => _removeAcl(d, args['aclId']!),
+            ),
           ],
         ),
         CommandNode.keyword(
@@ -780,6 +893,28 @@ class CiscoConfigCommands {
                   help: 'IP subnet mask',
                   handler: (_, args) =>
                       _setIpAddress(d, args['ip']!, args['mask']!),
+                ),
+              ],
+            ),
+          ],
+        ),
+        CommandNode.keyword(
+          'access-group',
+          help: 'Specify access control for packets',
+          children: [
+            CommandNode.arg(
+              'acl',
+              help: 'Access list number or name',
+              children: [
+                CommandNode.keyword(
+                  'in',
+                  help: 'Inbound packets',
+                  handler: (_, args) => _setAccessGroup(d, args['acl']!, inbound: true),
+                ),
+                CommandNode.keyword(
+                  'out',
+                  help: 'Outbound packets',
+                  handler: (_, args) => _setAccessGroup(d, args['acl']!, inbound: false),
                 ),
               ],
             ),
@@ -1115,6 +1250,38 @@ class CiscoConfigCommands {
                 }
                 return '';
               },
+            ),
+            CommandNode.keyword(
+              'access-group',
+              help: 'Remove access control for packets',
+              children: [
+                CommandNode.keyword(
+                  'in',
+                  help: 'Inbound packets',
+                  handler: (_, _) => _clearAccessGroup(d, null, inbound: true),
+                ),
+                CommandNode.keyword(
+                  'out',
+                  help: 'Outbound packets',
+                  handler: (_, _) => _clearAccessGroup(d, null, inbound: false),
+                ),
+                CommandNode.arg(
+                  'acl',
+                  help: 'Access list number or name',
+                  children: [
+                    CommandNode.keyword(
+                      'in',
+                      help: 'Inbound packets',
+                      handler: (_, args) => _clearAccessGroup(d, args['acl']!, inbound: true),
+                    ),
+                    CommandNode.keyword(
+                      'out',
+                      help: 'Outbound packets',
+                      handler: (_, args) => _clearAccessGroup(d, args['acl']!, inbound: false),
+                    ),
+                  ],
+                ),
+              ],
             ),
           ],
         ),
@@ -1630,6 +1797,488 @@ class CiscoConfigCommands {
       ],
     ),
   ]);
+
+  static CommandNode _naclExitNode(CiscoIosDialect d) => CommandNode.keyword(
+    'exit',
+    help: 'Exit from access-list configuration mode',
+    handler: (_, _) {
+      d.activeAclName = null;
+      d.mode = IosMode.globalConfig;
+      return '';
+    },
+  );
+
+  static CommandNode _naclEndNode(CiscoIosDialect d) => CommandNode.keyword(
+    'end',
+    help: 'Exit from configure mode',
+    handler: (_, _) {
+      d.activeAclName = null;
+      d.mode = IosMode.privExec;
+      return '%SYS-5-CONFIG_I: Configured from console by console';
+    },
+  );
+
+  static CommandTree buildStdNaclConfig(CiscoIosDialect d) => CommandTree([
+    _naclExitNode(d),
+    _naclEndNode(d),
+    _doNode(d),
+    _stdActionNode(
+      AclAction.permit,
+      (_, entry) => _mutateActiveAcl(d, AclType.standard, entry),
+    ),
+    _stdActionNode(
+      AclAction.deny,
+      (_, entry) => _mutateActiveAcl(d, AclType.standard, entry),
+    ),
+    CommandNode.keyword(
+      'no',
+      help: 'Negate an access-list entry',
+      children: [
+        _stdActionNode(
+          AclAction.permit,
+          (_, entry) => _mutateActiveAcl(d, AclType.standard, entry, remove: true),
+        ),
+        _stdActionNode(
+          AclAction.deny,
+          (_, entry) => _mutateActiveAcl(d, AclType.standard, entry, remove: true),
+        ),
+        CommandNode.arg(
+          'seq',
+          kind: ArgKind.integer,
+          minInt: 1,
+          maxInt: 2147483647,
+          help: 'Sequence number to delete',
+          handler: (_, args) => _removeAclSequence(d, int.parse(args['seq']!)),
+        ),
+      ],
+    ),
+  ]);
+
+  static CommandTree buildExtNaclConfig(CiscoIosDialect d) => CommandTree([
+    _naclExitNode(d),
+    _naclEndNode(d),
+    _doNode(d),
+    _extActionNode(
+      AclAction.permit,
+      (_, entry) => _mutateActiveAcl(d, AclType.extended, entry),
+    ),
+    _extActionNode(
+      AclAction.deny,
+      (_, entry) => _mutateActiveAcl(d, AclType.extended, entry),
+    ),
+    CommandNode.keyword(
+      'no',
+      help: 'Negate an access-list entry',
+      children: [
+        _extActionNode(
+          AclAction.permit,
+          (_, entry) => _mutateActiveAcl(d, AclType.extended, entry, remove: true),
+        ),
+        _extActionNode(
+          AclAction.deny,
+          (_, entry) => _mutateActiveAcl(d, AclType.extended, entry, remove: true),
+        ),
+        CommandNode.arg(
+          'seq',
+          kind: ArgKind.integer,
+          minInt: 1,
+          maxInt: 2147483647,
+          help: 'Sequence number to delete',
+          handler: (_, args) => _removeAclSequence(d, int.parse(args['seq']!)),
+        ),
+      ],
+    ),
+  ]);
+
+  static const Map<String, int> _aclWellKnownPorts = {
+    'www': 80,
+    'http': 80,
+    'https': 443,
+    'dns': 53,
+    'domain': 53,
+    'telnet': 23,
+    'ssh': 22,
+    'ftp': 21,
+    'ftp-data': 20,
+    'smtp': 25,
+    'tftp': 69,
+    'snmp': 161,
+    'bootps': 67,
+    'bootpc': 68,
+  };
+
+  static int? _parseAclPort(String raw) {
+    final named = _aclWellKnownPorts[raw.toLowerCase()];
+    if (named != null) return named;
+    final numPort = int.tryParse(raw);
+    if (numPort != null && numPort >= 1 && numPort <= 65535) return numPort;
+    return null;
+  }
+
+  static bool _isValidAclPort(String raw) => _parseAclPort(raw) != null;
+
+  static CommandNode _stdActionNode(
+    AclAction action,
+    String Function(Map<String, String> args, AclEntry entry) onEntry,
+  ) =>
+      CommandNode.keyword(
+        action.name,
+        help: 'Specify packets to ${action.name}',
+        children: [
+          CommandNode.keyword(
+            'any',
+            help: 'Any source host',
+            handler: (_, args) => onEntry(args, AclEntry(action: action)),
+          ),
+          CommandNode.keyword(
+            'host',
+            help: 'A single source host',
+            children: [
+              CommandNode.arg(
+                'srcIp',
+                kind: ArgKind.ipv4,
+                help: 'Source address',
+                handler: (_, args) => onEntry(
+                  args,
+                  AclEntry(
+                    action: action,
+                    srcIp: Ipv4Address.parse(args['srcIp']!),
+                    srcWildcard: Ipv4Address.zero,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          CommandNode.arg(
+            'srcIp',
+            kind: ArgKind.ipv4,
+            help: 'Address to match',
+            handler: (_, args) => onEntry(
+              args,
+              AclEntry(
+                action: action,
+                srcIp: Ipv4Address.parse(args['srcIp']!),
+                srcWildcard: Ipv4Address.zero,
+              ),
+            ),
+            children: [
+              CommandNode.arg(
+                'srcWc',
+                kind: ArgKind.ipv4,
+                help: 'Wildcard bits',
+                handler: (_, args) => onEntry(
+                  args,
+                  AclEntry(
+                    action: action,
+                    srcIp: Ipv4Address.parse(args['srcIp']!),
+                    srcWildcard: Ipv4Address.parse(args['srcWc']!),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
+      );
+
+  static String _buildExtEntry(
+    Map<String, String> args, {
+    required AclAction action,
+    required AclProtocol proto,
+    required String? srcIpKey,
+    required String? srcWcKey,
+    required bool dstAny,
+    required bool dstHost,
+    String? portRaw,
+    required String Function(Map<String, String> args, AclEntry entry) onEntry,
+  }) {
+    final srcIp = srcIpKey != null ? Ipv4Address.parse(args[srcIpKey]!) : null;
+    final srcWc = srcIp == null
+        ? null
+        : (srcWcKey != null ? Ipv4Address.parse(args[srcWcKey]!) : Ipv4Address.zero);
+    final dstIp = dstAny ? null : Ipv4Address.parse(args['dstIp']!);
+    final dstWc = dstAny
+        ? null
+        : (dstHost ? Ipv4Address.zero : Ipv4Address.parse(args['dstWc']!));
+    final port = portRaw == null ? null : _parseAclPort(portRaw);
+    return onEntry(
+      args,
+      AclEntry(
+        action: action,
+        protocol: proto,
+        srcIp: srcIp,
+        srcWildcard: srcWc,
+        dstIp: dstIp,
+        dstWildcard: dstWc,
+        dstPortEq: port,
+      ),
+    );
+  }
+
+  static List<CommandNode> _extDstNodes(
+    AclAction action,
+    AclProtocol proto, {
+    String? srcIpKey,
+    String? srcWcKey,
+    required String Function(Map<String, String> args, AclEntry entry) onEntry,
+  }) {
+    final allowPort = proto == AclProtocol.tcp || proto == AclProtocol.udp;
+    List<CommandNode> eqFor({required bool dstAny, required bool dstHost}) {
+      if (!allowPort) return const [];
+      return [
+        CommandNode.keyword(
+          'eq',
+          help: 'Match only packets on a given port number',
+          children: [
+            CommandNode.arg(
+              'port',
+              kind: ArgKind.custom,
+              validator: _isValidAclPort,
+              displayToken: '<port|www|http|dns|domain|telnet|ssh>',
+              help: 'Port number or name',
+              handler: (_, args) => _buildExtEntry(
+                args,
+                action: action,
+                proto: proto,
+                srcIpKey: srcIpKey,
+                srcWcKey: srcWcKey,
+                dstAny: dstAny,
+                dstHost: dstHost,
+                portRaw: args['port'],
+                onEntry: onEntry,
+              ),
+            ),
+          ],
+        ),
+      ];
+    }
+
+    return [
+      CommandNode.keyword(
+        'any',
+        help: 'Any destination host',
+        handler: (_, args) => _buildExtEntry(
+          args,
+          action: action,
+          proto: proto,
+          srcIpKey: srcIpKey,
+          srcWcKey: srcWcKey,
+          dstAny: true,
+          dstHost: false,
+          onEntry: onEntry,
+        ),
+        children: eqFor(dstAny: true, dstHost: false),
+      ),
+      CommandNode.keyword(
+        'host',
+        help: 'A single destination host',
+        children: [
+          CommandNode.arg(
+            'dstIp',
+            kind: ArgKind.ipv4,
+            help: 'Destination address',
+            handler: (_, args) => _buildExtEntry(
+              args,
+              action: action,
+              proto: proto,
+              srcIpKey: srcIpKey,
+              srcWcKey: srcWcKey,
+              dstAny: false,
+              dstHost: true,
+              onEntry: onEntry,
+            ),
+            children: eqFor(dstAny: false, dstHost: true),
+          ),
+        ],
+      ),
+      CommandNode.arg(
+        'dstIp',
+        kind: ArgKind.ipv4,
+        help: 'Destination address',
+        children: [
+          CommandNode.arg(
+            'dstWc',
+            kind: ArgKind.ipv4,
+            help: 'Destination wildcard bits',
+            handler: (_, args) => _buildExtEntry(
+              args,
+              action: action,
+              proto: proto,
+              srcIpKey: srcIpKey,
+              srcWcKey: srcWcKey,
+              dstAny: false,
+              dstHost: false,
+              onEntry: onEntry,
+            ),
+            children: eqFor(dstAny: false, dstHost: false),
+          ),
+        ],
+      ),
+    ];
+  }
+
+  static CommandNode _extActionNode(
+    AclAction action,
+    String Function(Map<String, String> args, AclEntry entry) onEntry,
+  ) =>
+      CommandNode.keyword(
+        action.name,
+        help: 'Specify packets to ${action.name}',
+        children: [
+          for (final proto in AclProtocol.values)
+            CommandNode.keyword(
+              proto.name,
+              help: 'Match ${proto.name.toUpperCase()} packets',
+              children: [
+                CommandNode.keyword(
+                  'any',
+                  help: 'Any source host',
+                  children: _extDstNodes(action, proto, onEntry: onEntry),
+                ),
+                CommandNode.keyword(
+                  'host',
+                  help: 'A single source host',
+                  children: [
+                    CommandNode.arg(
+                      'srcIp',
+                      kind: ArgKind.ipv4,
+                      help: 'Source address',
+                      children: _extDstNodes(
+                        action,
+                        proto,
+                        srcIpKey: 'srcIp',
+                        onEntry: onEntry,
+                      ),
+                    ),
+                  ],
+                ),
+                CommandNode.arg(
+                  'srcIp',
+                  kind: ArgKind.ipv4,
+                  help: 'Source address',
+                  children: [
+                    CommandNode.arg(
+                      'srcWc',
+                      kind: ArgKind.ipv4,
+                      help: 'Source wildcard bits',
+                      children: _extDstNodes(
+                        action,
+                        proto,
+                        srcIpKey: 'srcIp',
+                        srcWcKey: 'srcWc',
+                        onEntry: onEntry,
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+        ],
+      );
+
+  static String _mutateActiveAcl(
+    CiscoIosDialect d,
+    AclType type,
+    AclEntry entry, {
+    bool remove = false,
+  }) {
+    final name = d.activeAclName;
+    if (name == null) return '';
+    return _mutateAclEntry(d, name, type, entry, remove: remove);
+  }
+
+  static String _mutateAclEntry(
+    CiscoIosDialect d,
+    String aclName,
+    AclType type,
+    AclEntry entry, {
+    bool remove = false,
+  }) {
+    if (remove) {
+      final acl = d.device.config.accessLists[aclName];
+      if (acl != null && acl.type == type) {
+        acl.entries.remove(entry);
+        d.device.runtime.aclHits.remove(aclName);
+      }
+      return '';
+    }
+    final existing = d.device.config.accessLists[aclName];
+    if (existing != null && existing.type != type) {
+      return '% Access list $aclName already exists with a different type.';
+    }
+    final acl = d.device.config.accessLists.putIfAbsent(
+      aclName,
+      () => AccessListConfig(name: aclName, type: type),
+    );
+    if (!acl.entries.contains(entry)) {
+      acl.entries.add(entry);
+    }
+    return '';
+  }
+
+  static String _removeAcl(
+    CiscoIosDialect d,
+    String aclName, {
+    AclType? expectedType,
+  }) {
+    final existing = d.device.config.accessLists[aclName];
+    if (existing == null) return '';
+    if (expectedType != null && existing.type != expectedType) {
+      return '% Access list $aclName is not a ${expectedType.name} ACL.';
+    }
+    d.device.config.accessLists.remove(aclName);
+    d.device.runtime.aclHits.remove(aclName);
+    return '';
+  }
+
+  static String _removeAclSequence(CiscoIosDialect d, int seq) {
+    final name = d.activeAclName;
+    if (name == null) return '';
+    final acl = d.device.config.accessLists[name];
+    if (acl == null || seq % 10 != 0) return '';
+    final idx = (seq ~/ 10) - 1;
+    if (idx < 0 || idx >= acl.entries.length) return '';
+    acl.entries.removeAt(idx);
+    d.device.runtime.aclHits.remove(name);
+    return '';
+  }
+
+  static String _setAccessGroup(
+    CiscoIosDialect d,
+    String aclName, {
+    required bool inbound,
+  }) {
+    for (final name in d.targetInterfaces) {
+      final cfg = d.device.config.interfaces[name];
+      if (cfg == null) continue;
+      if (inbound) {
+        cfg.aclIn = aclName;
+      } else {
+        cfg.aclOut = aclName;
+      }
+    }
+    return '';
+  }
+
+  static String _clearAccessGroup(
+    CiscoIosDialect d,
+    String? aclName, {
+    required bool inbound,
+  }) {
+    for (final name in d.targetInterfaces) {
+      final cfg = d.device.config.interfaces[name];
+      if (cfg == null) continue;
+      if (inbound) {
+        if (aclName == null || cfg.aclIn == aclName) {
+          cfg.aclIn = null;
+        }
+      } else {
+        if (aclName == null || cfg.aclOut == aclName) {
+          cfg.aclOut = null;
+        }
+      }
+    }
+    return '';
+  }
 
   static String _setDot1q(
     CiscoIosDialect d,

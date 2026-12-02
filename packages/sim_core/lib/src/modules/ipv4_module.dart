@@ -8,6 +8,7 @@ import '../net/network_types.dart';
 import '../pdu/ipv4_icmp_packet.dart';
 import '../pdu/link_frame.dart';
 import '../routing/routing_table.dart';
+import 'acl_evaluator.dart';
 import 'protocol_module.dart';
 
 /// Layer 3 IPv4 forwarding, local delivery, Serial HDLC framing bypass, and L4 demultiplexing.
@@ -88,13 +89,48 @@ final class Ipv4Module implements ProtocolModule {
         ? engine.topology.findPeer(PortRef(dev.id, physPort))?.device.id
         : null;
 
+    // Inbound ACL evaluation (runs before local delivery or forwarding).
+    final inCfg = dev.config.interfaces[ingressIface];
+    String? inAclPermitNote;
+    if (inCfg?.aclIn != null) {
+      final res = AclEvaluator.evaluate(dev, inCfg!.aclIn!, pkt);
+      if (!res.permitted) {
+        engine.recordFrameEvent(
+          protocol: pkt.protocolType,
+          lastDeviceId: peerId,
+          atDeviceId: dev.id,
+          ingressPortName: physPort,
+          inboundFrame: frame,
+          inLayers: [
+            ...inLayers,
+            OsiLayerStep(
+              layerNumber: 3,
+              summary: 'Inbound ACL ${inCfg.aclIn} DENIED',
+              details: [
+                'Packet Src ${pkt.srcIp} -> Dst ${pkt.dstIp} evaluated against inbound ACL ${inCfg.aclIn}.',
+                _aclDenyReason(res),
+              ],
+              action: OsiAction.drop,
+            ),
+          ],
+          dropped: true,
+          dropReason: 'Inbound ACL ${inCfg.aclIn} denied',
+        );
+        return;
+      }
+      inAclPermitNote = _aclPermitNote('Inbound', res);
+    }
+
     // Check local delivery (own interface IP, directed/limited broadcast, or multicast).
     if (_isLocalDestination(dev, ingressIface, pkt.dstIp)) {
       inLayers.add(
         OsiLayerStep(
           layerNumber: 3,
           summary: 'IP Header: Src ${pkt.srcIp} >> Dst ${pkt.dstIp}',
-          details: ['Destination IP ${pkt.dstIp} matches ${dev.config.hostname}. Decapsulating to protocol ${pkt.protocol}.'],
+          details: [
+            'Destination IP ${pkt.dstIp} matches ${dev.config.hostname}. Decapsulating to protocol ${pkt.protocol}.',
+            if (inAclPermitNote != null) inAclPermitNote,
+          ],
           action: OsiAction.deEncapsulate,
         ),
       );
@@ -222,21 +258,58 @@ final class Ipv4Module implements ProtocolModule {
         details: [
           'Matched ${resolved.route.network}/${resolved.route.mask.prefixLength} (${resolved.route.source.name}).',
           'Decremented TTL to $nextTtl; forwarding to next-hop ${resolved.nextHopIp}.',
+          if (inAclPermitNote != null) inAclPermitNote,
         ],
         action: OsiAction.transfer,
       ),
     );
+
+    final egressCfg = dev.config.interfaces[resolved.egressInterface];
+    final egressPhys = egressCfg?.parentInterfaceName ?? resolved.egressInterface;
+
+    // Outbound ACL evaluation (transit forwarded traffic only, not locally originated).
+    String? outAclPermitNote;
+    if (egressCfg?.aclOut != null) {
+      final outRes = AclEvaluator.evaluate(dev, egressCfg!.aclOut!, forwarded);
+      if (!outRes.permitted) {
+        engine.recordFrameEvent(
+          protocol: forwarded.protocolType,
+          lastDeviceId: peerId,
+          atDeviceId: dev.id,
+          ingressPortName: physPort,
+          inboundFrame: frame,
+          inLayers: inLayers,
+          outLayers: [
+            OsiLayerStep(
+              layerNumber: 3,
+              summary: 'Outbound ACL ${egressCfg.aclOut} DENIED',
+              details: [
+                'Packet Src ${forwarded.srcIp} -> Dst ${forwarded.dstIp} evaluated against outbound ACL ${egressCfg.aclOut} on ${resolved.egressInterface}.',
+                _aclDenyReason(outRes),
+              ],
+              action: OsiAction.drop,
+            ),
+          ],
+          dropped: true,
+          dropReason: 'Outbound ACL ${egressCfg.aclOut} denied',
+        );
+        return;
+      }
+      outAclPermitNote = _aclPermitNote('Outbound', outRes);
+    }
+
     final outLayers = <OsiLayerStep>[
       OsiLayerStep(
         layerNumber: 3,
         summary: 'IP Header: Src ${forwarded.srcIp} >> Dst ${forwarded.dstIp} (TTL=$nextTtl)',
-        details: ['Forwarding out ${resolved.egressInterface} to ${resolved.nextHopIp}.'],
+        details: [
+          'Forwarding out ${resolved.egressInterface} to ${resolved.nextHopIp}.',
+          if (outAclPermitNote != null) outAclPermitNote,
+        ],
         action: OsiAction.encapsulate,
       ),
     ];
 
-    final egressCfg = dev.config.interfaces[resolved.egressInterface];
-    final egressPhys = egressCfg?.parentInterfaceName ?? resolved.egressInterface;
     final egressPortSpec = dev.tryPort(egressPhys);
     final isSerialEgress = egressPortSpec?.media == PortMedia.serial;
     final dot1qTag = (egressCfg != null &&
@@ -325,6 +398,15 @@ final class Ipv4Module implements ProtocolModule {
       recordOrigin: false,
     );
   }
+
+  static String _aclDenyReason(AclEvalResult res) => res.implicitDeny
+      ? 'Denied by implicit deny any on ACL ${res.aclName}.'
+      : 'Matched rule: ${res.matchedRuleText} on ACL ${res.aclName}.';
+
+  static String _aclPermitNote(String direction, AclEvalResult res) =>
+      res.matchedRuleText != null
+          ? '$direction ACL ${res.aclName} PERMITTED (${res.matchedRuleText}).'
+          : '$direction ACL ${res.aclName} PERMITTED.';
 
   void _transmitOverInterface(
     DeviceNode dev,

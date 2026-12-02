@@ -64,6 +64,8 @@ final class InterfaceConfig {
   bool portFast;
   int? dot1qVlan;
   bool dot1qNative;
+  String? aclIn;
+  String? aclOut;
 
   InterfaceConfig({
     required this.name,
@@ -84,6 +86,8 @@ final class InterfaceConfig {
     this.portFast = false,
     this.dot1qVlan,
     this.dot1qNative = false,
+    this.aclIn,
+    this.aclOut,
   });
 
   bool get isSubInterface => name.contains('.');
@@ -118,6 +122,8 @@ final class InterfaceConfig {
         portFast: portFast,
         dot1qVlan: dot1qVlan,
         dot1qNative: dot1qNative,
+        aclIn: aclIn,
+        aclOut: aclOut,
       );
 
   Map<String, Object?> toJson() => {
@@ -139,6 +145,8 @@ final class InterfaceConfig {
         if (portFast) 'portFast': true,
         if (dot1qVlan != null) 'dot1qVlan': dot1qVlan,
         if (dot1qNative) 'dot1qNative': true,
+        if (aclIn != null) 'aclIn': aclIn,
+        if (aclOut != null) 'aclOut': aclOut,
       };
 
   factory InterfaceConfig.fromJson(Map<String, Object?> json) => InterfaceConfig(
@@ -164,6 +172,8 @@ final class InterfaceConfig {
         portFast: (json['portFast'] as bool?) ?? false,
         dot1qVlan: json['dot1qVlan'] as int?,
         dot1qNative: (json['dot1qNative'] as bool?) ?? false,
+        aclIn: json['aclIn'] as String?,
+        aclOut: json['aclOut'] as String?,
       );
 }
 
@@ -520,6 +530,142 @@ final class OspfConfig {
       );
 }
 
+enum AclAction { permit, deny }
+
+enum AclType { standard, extended }
+
+enum AclProtocol { ip, icmp, tcp, udp }
+
+/// Single Access Control Entry (ACE) inside a Standard or Extended IPv4 ACL.
+final class AclEntry {
+  final AclAction action;
+  final AclProtocol protocol;
+  final Ipv4Address? srcIp;
+  final Ipv4Address? srcWildcard;
+  final Ipv4Address? dstIp;
+  final Ipv4Address? dstWildcard;
+  final int? dstPortEq;
+
+  const AclEntry({
+    required this.action,
+    this.protocol = AclProtocol.ip,
+    this.srcIp,
+    this.srcWildcard,
+    this.dstIp,
+    this.dstWildcard,
+    this.dstPortEq,
+  });
+
+  AclEntry copy() => AclEntry(
+        action: action,
+        protocol: protocol,
+        srcIp: srcIp,
+        srcWildcard: srcWildcard,
+        dstIp: dstIp,
+        dstWildcard: dstWildcard,
+        dstPortEq: dstPortEq,
+      );
+
+  static String _formatAddr(Ipv4Address? ip, Ipv4Address? wildcard) {
+    if (ip == null) return 'any';
+    if (wildcard == null || wildcard == Ipv4Address.zero) return 'host $ip';
+    return '$ip $wildcard';
+  }
+
+  /// Renders this ACE in Cisco IOS configuration / `show access-lists` syntax.
+  String toCiscoLine(bool extended) {
+    final srcText = _formatAddr(srcIp, srcWildcard);
+    if (!extended) {
+      return '${action.name} $srcText';
+    }
+    final dstText = _formatAddr(dstIp, dstWildcard);
+    final portText = dstPortEq != null ? ' eq $dstPortEq' : '';
+    return '${action.name} ${protocol.name} $srcText $dstText$portText';
+  }
+
+  Map<String, Object?> toJson() => {
+        'action': action.name,
+        if (protocol != AclProtocol.ip) 'protocol': protocol.name,
+        if (srcIp != null) 'srcIp': srcIp.toString(),
+        if (srcWildcard != null) 'srcWildcard': srcWildcard.toString(),
+        if (dstIp != null) 'dstIp': dstIp.toString(),
+        if (dstWildcard != null) 'dstWildcard': dstWildcard.toString(),
+        if (dstPortEq != null) 'dstPortEq': dstPortEq,
+      };
+
+  factory AclEntry.fromJson(Map<String, Object?> json) => AclEntry(
+        action: AclAction.values.byName(json['action']! as String),
+        protocol: json['protocol'] == null
+            ? AclProtocol.ip
+            : AclProtocol.values.byName(json['protocol']! as String),
+        srcIp: json['srcIp'] == null ? null : Ipv4Address.parse(json['srcIp']! as String),
+        srcWildcard: json['srcWildcard'] == null ? null : Ipv4Address.parse(json['srcWildcard']! as String),
+        dstIp: json['dstIp'] == null ? null : Ipv4Address.parse(json['dstIp']! as String),
+        dstWildcard: json['dstWildcard'] == null ? null : Ipv4Address.parse(json['dstWildcard']! as String),
+        dstPortEq: json['dstPortEq'] as int?,
+      );
+
+  @override
+  bool operator ==(Object other) =>
+      other is AclEntry &&
+      other.action == action &&
+      other.protocol == protocol &&
+      other.srcIp == srcIp &&
+      other.srcWildcard == srcWildcard &&
+      other.dstIp == dstIp &&
+      other.dstWildcard == dstWildcard &&
+      other.dstPortEq == dstPortEq;
+
+  @override
+  int get hashCode => Object.hash(action, protocol, srcIp, srcWildcard, dstIp, dstWildcard, dstPortEq);
+}
+
+/// Ordered Standard or Extended IPv4 Access Control List configuration.
+final class AccessListConfig {
+  final String name;
+  final AclType type;
+  final List<AclEntry> entries;
+
+  AccessListConfig({
+    required this.name,
+    required this.type,
+    List<AclEntry>? entries,
+  }) : entries = entries ?? <AclEntry>[];
+
+  bool get isNumbered => int.tryParse(name) != null;
+
+  /// Canonical Cisco ordering: numbered ACLs ascending, then named ACLs alphabetically.
+  static int compareNames(String a, String b) {
+    final na = int.tryParse(a);
+    final nb = int.tryParse(b);
+    if (na != null && nb != null) return na.compareTo(nb);
+    if (na != null) return -1;
+    if (nb != null) return 1;
+    return a.compareTo(b);
+  }
+
+  AccessListConfig copy() => AccessListConfig(
+        name: name,
+        type: type,
+        entries: [for (final e in entries) e.copy()],
+      );
+
+  Map<String, Object?> toJson() => {
+        'name': name,
+        'type': type.name,
+        'entries': [for (final e in entries) e.toJson()],
+      };
+
+  factory AccessListConfig.fromJson(Map<String, Object?> json) => AccessListConfig(
+        name: json['name']! as String,
+        type: AclType.values.byName(json['type']! as String),
+        entries: [
+          for (final e in (json['entries'] as List<Object?>? ?? const []))
+            AclEntry.fromJson((e! as Map).cast<String, Object?>()),
+        ],
+      );
+}
+
 /// Complete persistent, vendor-neutral configuration of a device (running-config / startup-config).
 final class DeviceConfig {
   String hostname;
@@ -541,6 +687,7 @@ final class DeviceConfig {
   ServerServicesConfig? services;
   RipConfig? rip;
   OspfConfig? ospf;
+  Map<String, AccessListConfig> accessLists;
 
   DeviceConfig({
     required this.hostname,
@@ -562,12 +709,14 @@ final class DeviceConfig {
     this.services,
     this.rip,
     this.ospf,
+    Map<String, AccessListConfig>? accessLists,
   })  : interfaces = interfaces ?? <String, InterfaceConfig>{},
         staticRoutes = staticRoutes ?? <StaticRoute>[],
         lines = lines ?? <String, LineConfig>{'con 0': LineConfig(), 'vty 0 4': LineConfig()},
         vlans = vlans ?? <int, String>{1: 'default'},
         dhcpExcluded = dhcpExcluded ?? <(Ipv4Address, Ipv4Address)>[],
-        dhcpPools = dhcpPools ?? <DhcpPoolConfig>[];
+        dhcpPools = dhcpPools ?? <DhcpPoolConfig>[],
+        accessLists = accessLists ?? <String, AccessListConfig>{};
 
   DeviceConfig copy() => DeviceConfig(
         hostname: hostname,
@@ -589,6 +738,7 @@ final class DeviceConfig {
         services: services?.copy(),
         rip: rip?.copy(),
         ospf: ospf?.copy(),
+        accessLists: {for (final e in accessLists.entries) e.key: e.value.copy()},
       );
 
   Map<String, Object?> toJson() => {
@@ -613,12 +763,15 @@ final class DeviceConfig {
         if (services != null) 'services': services!.toJson(),
         if (rip != null) 'rip': rip!.toJson(),
         if (ospf != null) 'ospf': ospf!.toJson(),
+        if (accessLists.isNotEmpty)
+          'accessLists': {for (final e in accessLists.entries) e.key: e.value.toJson()},
       };
 
   factory DeviceConfig.fromJson(Map<String, Object?> json) {
     final rawIfaces = (json['interfaces'] as Map? ?? const {}).cast<String, Object?>();
     final rawLines = (json['lines'] as Map? ?? const {}).cast<String, Object?>();
     final rawVlans = (json['vlans'] as Map? ?? const {'1': 'default'}).cast<String, Object?>();
+    final rawAcls = (json['accessLists'] as Map? ?? const {}).cast<String, Object?>();
     return DeviceConfig(
       hostname: json['hostname']! as String,
       enableSecret: json['enableSecret'] as String?,
@@ -659,6 +812,10 @@ final class DeviceConfig {
           : ServerServicesConfig.fromJson((json['services']! as Map).cast<String, Object?>()),
       rip: json['rip'] == null ? null : RipConfig.fromJson((json['rip']! as Map).cast<String, Object?>()),
       ospf: json['ospf'] == null ? null : OspfConfig.fromJson((json['ospf']! as Map).cast<String, Object?>()),
+      accessLists: {
+        for (final e in rawAcls.entries)
+          e.key: AccessListConfig.fromJson((e.value! as Map).cast<String, Object?>()),
+      },
     );
   }
 }

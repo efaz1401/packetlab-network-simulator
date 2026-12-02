@@ -311,6 +311,18 @@ class CiscoExecCommands {
             ),
           ],
         ),
+        CommandNode.keyword(
+          'access-lists',
+          help: 'List IP access lists',
+          handler: (_, _) => showAccessLists(d.device),
+          children: [
+            CommandNode.arg(
+              'name',
+              help: 'Access list number or name',
+              handler: (_, args) => showAccessLists(d.device, filter: args['name']),
+            ),
+          ],
+        ),
       ],
     ),
     CommandNode.keyword(
@@ -380,6 +392,18 @@ class CiscoExecCommands {
           'address-table',
           help: 'MAC forwarding table',
           handler: (_, _) => showMacAddressTable(d.device),
+        ),
+      ],
+    ),
+    CommandNode.keyword(
+      'access-lists',
+      help: 'List access lists',
+      handler: (_, _) => showAccessLists(d.device),
+      children: [
+        CommandNode.arg(
+          'name',
+          help: 'Access list number or name',
+          handler: (_, args) => showAccessLists(d.device, filter: args['name']),
         ),
       ],
     ),
@@ -980,6 +1004,34 @@ class CiscoExecCommands {
         }
       }
       b.writeln('  Distance: (default is 110)');
+    }
+    return b.toString().trimRight();
+  }
+
+  static String showAccessLists(DeviceNode device, {String? filter}) {
+    final acls = device.config.accessLists;
+    if (acls.isEmpty) return '';
+    final keys = filter != null
+        ? [if (acls.containsKey(filter)) filter]
+        : (acls.keys.toList()..sort(AccessListConfig.compareNames));
+    if (keys.isEmpty) return '';
+
+    final b = StringBuffer();
+    for (final key in keys) {
+      final acl = acls[key]!;
+      final isExtended = acl.type == AclType.extended;
+      final header = isExtended
+          ? 'Extended IP access list ${acl.name}'
+          : 'Standard IP access list ${acl.name}';
+      b.writeln(header);
+      final hits = device.runtime.aclHits[acl.name];
+      for (var i = 0; i < acl.entries.length; i++) {
+        final seq = (i + 1) * 10;
+        final ruleText = acl.entries[i].toCiscoLine(isExtended);
+        final count = hits?[i] ?? 0;
+        final suffix = count > 0 ? ' ($count match(es))' : '';
+        b.writeln('    $seq $ruleText$suffix');
+      }
     }
     return b.toString().trimRight();
   }

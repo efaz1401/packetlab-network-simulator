@@ -8,6 +8,7 @@ export 'src/model/device_runtime.dart';
 export 'src/model/enums.dart';
 export 'src/model/link.dart';
 export 'src/model/topology.dart';
+export 'src/modules/acl_evaluator.dart';
 export 'src/modules/arp_module.dart';
 export 'src/modules/cdp_module.dart';
 export 'src/modules/dhcp_module.dart';

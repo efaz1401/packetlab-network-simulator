@@ -165,6 +165,12 @@ class CiscoRunningConfigRenderer {
       if (iface.helperAddress != null) {
         b.writeln(' ip helper-address ${iface.helperAddress}');
       }
+      if (iface.aclIn != null) {
+        b.writeln(' ip access-group ${iface.aclIn} in');
+      }
+      if (iface.aclOut != null) {
+        b.writeln(' ip access-group ${iface.aclOut} out');
+      }
       if (portSpec?.media == PortMedia.serial && iface.clockRate != null) {
         b.writeln(' clock rate ${iface.clockRate}');
       }
@@ -224,6 +230,37 @@ class CiscoRunningConfigRenderer {
         if (r.nextHop != null) parts.add('${r.nextHop}');
         if (r.ad != 1) parts.add('${r.ad}');
         b.writeln(parts.join(' '));
+      }
+    }
+
+    if (cfg.accessLists.isNotEmpty) {
+      final keys = cfg.accessLists.keys.toList()..sort(AccessListConfig.compareNames);
+      final numberedKeys = [
+        for (final k in keys)
+          if (cfg.accessLists[k]!.isNumbered) k,
+      ];
+      final namedKeys = [
+        for (final k in keys)
+          if (!cfg.accessLists[k]!.isNumbered) k,
+      ];
+      if (numberedKeys.isNotEmpty) {
+        b.writeln('!');
+        for (final k in numberedKeys) {
+          final acl = cfg.accessLists[k]!;
+          final isExt = acl.type == AclType.extended;
+          for (final entry in acl.entries) {
+            b.writeln('access-list ${acl.name} ${entry.toCiscoLine(isExt)}');
+          }
+        }
+      }
+      for (final k in namedKeys) {
+        final acl = cfg.accessLists[k]!;
+        final isExt = acl.type == AclType.extended;
+        b.writeln('!');
+        b.writeln('ip access-list ${isExt ? 'extended' : 'standard'} ${acl.name}');
+        for (final entry in acl.entries) {
+          b.writeln(' ${entry.toCiscoLine(isExt)}');
+        }
       }
     }
 

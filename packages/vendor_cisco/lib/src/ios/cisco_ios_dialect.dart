@@ -17,6 +17,8 @@ enum IosMode {
   dhcpPoolConfig,
   routerRipConfig,
   routerOspfConfig,
+  stdNacl,
+  extNacl,
 }
 
 enum _AuthPrompt { none, enablePassword, consolePassword, vtyPassword }
@@ -40,6 +42,8 @@ class CiscoIosDialect implements CliDialect {
     _dhcpPoolConfigTree = CiscoConfigCommands.buildDhcpPoolConfig(this);
     _routerRipConfigTree = CiscoConfigCommands.buildRouterRipConfig(this);
     _routerOspfConfigTree = CiscoConfigCommands.buildRouterOspfConfig(this);
+    _stdNaclTree = CiscoConfigCommands.buildStdNaclConfig(this);
+    _extNaclTree = CiscoConfigCommands.buildExtNaclConfig(this);
     if (isTelnetSession) {
       if (_vtyExpectedPassword != null) {
         _authPrompt = _AuthPrompt.vtyPassword;
@@ -62,6 +66,7 @@ class CiscoIosDialect implements CliDialect {
   String activeLine = 'con 0';
   int? activeVlanId;
   String? activeDhcpPool;
+  String? activeAclName;
 
   _AuthPrompt _authPrompt = _AuthPrompt.none;
   int _authAttempts = 0;
@@ -80,6 +85,8 @@ class CiscoIosDialect implements CliDialect {
   late final CommandTree _dhcpPoolConfigTree;
   late final CommandTree _routerRipConfigTree;
   late final CommandTree _routerOspfConfigTree;
+  late final CommandTree _stdNaclTree;
+  late final CommandTree _extNaclTree;
 
   DhcpPoolConfig? get currentDhcpPool {
     final name = activeDhcpPool;
@@ -150,6 +157,10 @@ class CiscoIosDialect implements CliDialect {
       case IosMode.routerRipConfig:
       case IosMode.routerOspfConfig:
         return '$h(config-router)#';
+      case IosMode.stdNacl:
+        return '$h(config-std-nacl)#';
+      case IosMode.extNacl:
+        return '$h(config-ext-nacl)#';
     }
   }
 
@@ -174,6 +185,10 @@ class CiscoIosDialect implements CliDialect {
         return _routerRipConfigTree;
       case IosMode.routerOspfConfig:
         return _routerOspfConfigTree;
+      case IosMode.stdNacl:
+        return _stdNaclTree;
+      case IosMode.extNacl:
+        return _extNaclTree;
     }
   }
 
@@ -249,6 +264,30 @@ class CiscoIosDialect implements CliDialect {
       device.config.ospf!.processId = processId;
     }
     mode = IosMode.routerOspfConfig;
+    return '';
+  }
+
+  String enterNamedAcl(String name, AclType type) {
+    final numId = int.tryParse(name);
+    if (numId != null) {
+      final validStd = type == AclType.standard &&
+          ((numId >= 1 && numId <= 99) || (numId >= 1300 && numId <= 1999));
+      final validExt = type == AclType.extended &&
+          ((numId >= 100 && numId <= 199) || (numId >= 2000 && numId <= 2699));
+      if (!validStd && !validExt) {
+        return "% Invalid input detected at '^' marker.";
+      }
+    }
+    final existing = device.config.accessLists[name];
+    if (existing != null && existing.type != type) {
+      return '% Access list $name already exists with a different type.';
+    }
+    device.config.accessLists.putIfAbsent(
+      name,
+      () => AccessListConfig(name: name, type: type),
+    );
+    activeAclName = name;
+    mode = type == AclType.standard ? IosMode.stdNacl : IosMode.extNacl;
     return '';
   }
 
@@ -408,6 +447,7 @@ class CiscoIosDialect implements CliDialect {
         activeInterfaceRange = const [];
         activeVlanId = null;
         activeDhcpPool = null;
+        activeAclName = null;
         return _invokeMatch(globalMatch, rawInput, tokens, session);
       }
     }
@@ -493,6 +533,7 @@ class CiscoIosDialect implements CliDialect {
     activeLine = 'con 0';
     activeVlanId = null;
     activeDhcpPool = null;
+    activeAclName = null;
     _initConsoleGate();
   }
 }
