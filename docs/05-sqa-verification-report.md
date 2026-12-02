@@ -1,0 +1,129 @@
+# 05 — SQA Verification & Release Sign-Off Report (`v1.1.0-beta+2`)
+
+**Product:** Android Packet Tracer Beta (`com.aptbeta.packettracer`)  
+**Release Version:** `1.1.0-beta+2` (`versionName='1.1.0-beta'`, `versionCode=2` universal)  
+**Branch:** `feat/android-packet-tracer-beta`  
+**Target SDKs:** `minSdkVersion=26` (Android 8.0), `targetSdkVersion=35` (Android 15), `compileSdkVersion=36`  
+**Verification Target Device:** `emulator-5554` (`Medium_Phone_API_36.1`, ABI `x86_64`)
+
+---
+
+## 1. Release Build Configuration & R8 Optimization
+
+- **Pubspec Version (`apps/android_packet_tracer/pubspec.yaml`):** Bumped from `1.0.0-beta+1` to `1.1.0-beta+2` (unused `cupertino_icons` dependency removed in `2accc3f`).
+- **Gradle Release Shrinking (`apps/android_packet_tracer/android/app/build.gradle.kts`):**
+  - Enabled `isMinifyEnabled = true` and `isShrinkResources = true`.
+  - Applied `proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")`.
+- **ProGuard / R8 Keep Rules (`apps/android_packet_tracer/android/app/proguard-rules.pro`):**
+  - Preserved Flutter embedding/engine (`io.flutter.**`), `file_picker` (`com.mr.flutter.plugin.filepicker.**`), `share_plus` (`dev.fluttercommunity.plus.share.**`), and `path_provider_android` JNI bindings (`com.github.dart_lang.jni.**`, `com.github.dart_lang.jni_flutter.**`).
+  - Added targeted `-dontwarn` rules strictly for the 11 unused `com.google.android.play.core.*` deferred-component references inside Flutter's embedding (`SplitCompatApplication`, `splitinstall.*`, `tasks.*`).
+- **Asset & DEX Shrinking Metrics (Observed on `v1.1.0-beta+2`):**
+  - `MaterialIcons-Regular.otf`: tree-shaken from `1,645,184` bytes to `10,468` bytes (`99.4%` reduction).
+  - `classes.dex`: R8-shrunk to `1,074,116` bytes uncompressed (`452,657` bytes compressed) in a single DEX file.
+  - `dexdump.exe` verified retention of `MainActivity`, `GeneratedPluginRegistrant`, `FilePickerPlugin`, `SharePlusPlugin`, `ShareFileProvider`, `JniPlugin`, and `JniFlutterPlugin`.
+
+---
+
+## 2. Release Artifacts, Sizes & SHA-256 Checksums
+
+Built cleanly from `apps/android_packet_tracer` via:
+- `flutter build apk --release --split-per-abi`
+- `flutter build apk --release`
+
+| Artifact (`apps/android_packet_tracer/build/app/outputs/flutter-apk/`) | Exact Size (Bytes) | Size (MiB / CLI) | Target Budget | SHA-256 |
+|---|---:|---:|---|---|
+| `app-arm64-v8a-release.apk` | `19,310,962` | `18.42 MiB` (`18.4MB`) | `<= 25 MB` **PASS** (`-65.2%` vs universal) | `A00E07909F196DAFC07DAD9BA85544F194DC68DC370D9D28CEAC69DF4B74D3E7` |
+| `app-armeabi-v7a-release.apk` | `16,805,508` | `16.03 MiB` (`16.0MB`) | Compact 32-bit ARM split **PASS** | `ECD6D8E80552CDEA0FF24BE5A6E293F52A56FA0725D0CBB2B2FE55F3A224F631` |
+| `app-x86_64-release.apk` | `20,768,785` | `19.81 MiB` (`19.8MB`) | Emulator / x86_64 split **PASS** | `39E5EB07E024C9842627107ABBD6F854ECCC9782F474E6E1156E64C2C94A9FCB` |
+| `app-release.apk` (universal, 3 ABIs) | `55,519,681` | `52.95 MiB` (`52.9MB`) | Universal sideload APK **PASS** | `04727B89F4B263FAB21957D451D9D4C9F148052E4E8259BC34F63E921351A0C0` |
+
+*Baseline comparison:* Prior unshrunk `v1.0.0-beta+1` universal `app-release.apk` was `55,335,769` bytes (`52.8MB`). Universal APK size is dominated by the three embedded native ABI bundles (`libflutter.so`, `libapp.so`, `libdartjni.so` for `arm64-v8a`, `armeabi-v7a`, and `x86_64`); `--split-per-abi` reduces primary modern-device download size to `18.42 MiB`.
+
+---
+
+## 3. Binary Verification (`aapt2`, `apksigner`, Live R8 Emulator Check & REA Slot)
+
+### 3.1 `aapt2` Permissions & Badging (`build-tools\37.0.0`)
+- **`aapt2 dump permissions`** (verified on `app-release.apk`, `app-arm64-v8a-release.apk`, `app-armeabi-v7a-release.apk`, `app-x86_64-release.apk`):
+  - Declared/requested permissions: `com.aptbeta.packettracer.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION` only.
+  - **`android.permission.INTERNET`: ZERO** across all 4 release APKs.
+- **`aapt2 dump badging`** (`app-release.apk`):
+  - `package: name='com.aptbeta.packettracer' versionCode='2' versionName='1.1.0-beta'`
+  - `minSdkVersion:'26'`
+  - `targetSdkVersion:'35'`
+  - `application-label:'Android Packet Tracer Beta'`
+  - `launchable-activity: name='com.aptbeta.android_packet_tracer.MainActivity'`
+- **`aapt2 dump badging`** (`app-arm64-v8a-release.apk`):
+  - `package: name='com.aptbeta.packettracer' versionCode='2002' versionName='1.1.0-beta'`
+  - `native-code: 'arm64-v8a'`
+
+### 3.2 `apksigner verify --verbose` (`build-tools\37.0.0`)
+Verified on `app-release.apk`, `app-arm64-v8a-release.apk`, `app-armeabi-v7a-release.apk`, and `app-x86_64-release.apk`:
+- `Verifies`
+- `Verified using v1 scheme (JAR signing): false`
+- `Verified using v2 scheme (APK Signature Scheme v2): true`
+- `Number of signers: 1`
+
+### 3.3 Live Emulator R8 Startup & `uiautomator dump` (`emulator-5554`)
+- Installed and cold-launched R8-shrunk `app-release.apk` (`versionCode=2`, `TotalTime: 2005ms` / `2939ms`) and `app-x86_64-release.apk` (`TotalTime: 1974ms`).
+- `adb shell dumpsys package com.aptbeta.packettracer` confirmed `versionCode=2`, `versionName=1.1.0-beta`, `minSdk=26`, `targetSdk=35`, and zero `INTERNET` permission.
+- `adb shell uiautomator dump /sdcard/uidump_idle.xml` succeeded cleanly on the idle empty workspace (`Packet Tracer Beta`, `Start a Network Lab`, `Browse Starter Labs`), and tapping `Browse Starter Labs` opened the `Starter Labs` sheet cleanly.
+- `adb logcat -d *:E` and filtered `logcat` audit confirmed `libflutter.so` and `libdartjni.so` loaded cleanly with **0 `FATAL EXCEPTION`**, **0 `ANR`**, **0 `FlutterError`**, **0 `ClassNotFoundException`/`NoClassDefFoundError`**, and **0 plugin registration errors**.
+
+### 3.4 REA Static Security & Exposure Audit (`v1.1.0-beta`)
+> **Controller Audit Placeholder:** Immediately after Task 4.4 review, the controller runs live `rea.inspect_apk_signature` and `rea.audit_release_exposure` against the `v1.1.0-beta+2` release APK(s) and appends the verified Evidence IDs below:
+> - `rea.inspect_apk_signature` Evidence ID: `_(pending controller post-4.4 REA audit)_`
+> - `rea.audit_release_exposure` Evidence ID: `_(pending controller post-4.4 REA audit; expected: exposed: 0, self_consistent: true)_`
+
+---
+
+## 4. Automated Test Inventory & Verification Results
+
+### 4.1 Full Workspace Static Analysis & Automated Test Suite (`dart run tool/check.dart`)
+Executed after all Task 4.4 changes (`exit code 0`):
+
+| Package / App | Analyzer Result | Tests Passing | Scope Covered |
+|---|---|---:|---|
+| `packages/sim_core` | `No issues found!` | **55 / 55** | Discrete-event engine, topology/link lights, Ethernet/802.1Q/DTP/STP/CDP, ARP/IPv4/ICMP, DHCP/Relay, DNS/TCP/HTTP, ACLs, Static NAT/PAT, `review_regressions_test.dart`, and `test/sqa/persistence_fuzzer_sqa_test.dart` (60+ malformed `.apt.json` payloads, 60 seeded `Random(2026)` JSON mutations, 24 `DeviceConfig.fromJson` negative maps, legacy `v1.0.0-beta` schema fidelity) |
+| `packages/cli_framework` | `No issues found!` | **4 / 4** | `CommandTree` shortest-prefix matching, ambiguity & `^` caret alignment, `?`/`Tab`, 2,000-line scrollback cap, `pasteLines`, whitespace/tab `helpFor`/`complete` safety |
+| `packages/vendor_cisco` | `No issues found!` | **38 / 38** | 7 device templates, Cisco IOS core/switching/VLAN/trunk/RoAS, RIPv2, OSPF, AD failover, DHCP/DNS/Telnet, ACLs, Static NAT/PAT, Port Security/DHCP Relay/Output Pipes, SSHv2/Complex PDU, and `test/sqa/cli_fuzzer_sqa_test.dart` (500+ adversarial IOS commands across all modes, 200+ `tabComplete`/`contextHelp` calls, auth fuzzing, 140+ `HostCliSession` fuzz inputs) |
+| `apps/android_packet_tracer` | `No issues found!` (`6.0s`) | **72 / 72** | Canvas/wiring, PC Desktop/Web Browser/Telnet-SSH, Config/Tables sheets, Simulation controls/Events/PDU Inspector, Storage/Autosave, Starter Labs 01–07 end-to-end verification, Layout/Perf hardening, plus SQA suites below |
+| **Workspace Total** | **0 issues** | **169 / 169** | **`==> ALL CHECKS PASSED`** |
+
+### 4.2 Dedicated SQA Suites Inventory (Loops 1–4)
+- **Layout Geometry SQA (`apps/android_packet_tracer/test/sqa/layout_geometry_sqa_test.dart`, 14 tests):** Zero FAB/SimulationBar/ActionPill/ScenarioDock/SnackBar overlaps in portrait (`360×800`) and landscape (`800×360`), `44dp` landscape `AppBar`, `1.4×` text scaling, status-bar safe-area checks, onboarding CTA, dirty-lab guards, `WorkspaceListSheet`, theme toggle, `Telnet / SSH Client` + RS-232 dialog, and `58dp` `EventListDrawer` Time column gap.
+- **Accessibility, Font-Scaling & Dark-Mode SQA (`apps/android_packet_tracer/test/sqa/a11y_and_scaling_sqa_test.dart`, 4 matrix/semantics tests):** Verifies all 12 major screens and all 5 `PcDesktopSheet` subviews across `1.0×`, `1.3×`, `1.5×`, and `2.0×` font scaling × Light/Dark × Portrait/Landscape with 0 overflows, plus `labeledTapTargetGuideline`, `textContrastGuideline`, `androidTapTargetGuideline`, and `>= 48dp` tap targets.
+- **Performance & Ring-Buffer SQA (`apps/android_packet_tracer/test/sqa/performance_budget_sqa_test.dart`, 3 tests):** Idle empty workspace `<= 1` Scaffold build over `1,000ms` (`0` controller notifications, `0.0s` clock); 50-device multi-protocol OSPF + STP + ICMP ping stress benchmark under `< 500ms`; `1,600`-event burst capped cleanly at `1,000`-event ring buffer (`bufferFull == true`, FIFO retention).
+- **Fuzzing & Negative-Input SQA (`cli_fuzzer_sqa_test.dart` + `persistence_fuzzer_sqa_test.dart`):** Deterministic `Random(2026)` IOS/Host CLI fuzzing + `.apt.json` malformed/mutation fuzzing + `v1.0.0-beta` legacy schema backward compatibility.
+
+### 4.3 Real Android Emulator E2E, Airplane Mode & Monkey Soak (Task 4.3, `2accc3f`)
+Executed on `emulator-5554` (`Medium_Phone_API_36.1`) against `apps/android_packet_tracer/integration_test/app_e2e_test.dart`:
+- **Online Emulator E2E:** `flutter test integration_test/app_e2e_test.dart -d emulator-5554` → **`00:29 +1: All tests passed!`** (cold onboarding, Lab 05 auto-fit + `+30s` STP `Altn BLK` + Web Browser `HTTP 200`, Simulation `Simple PDU` + `Events` + `PduInspectorSheet` `Challenge Me`, Lab 06 NAT/PAT & Extended ACL CLI, Lab 07 Port Security & `show ip ssh`, dirty `New Lab` Cancel/Discard reset).
+- **Offline Airplane Mode E2E:** `adb shell cmd connectivity airplane-mode enable` → `flutter test integration_test/app_e2e_test.dart -d emulator-5554` → **`00:34 +1: All tests passed!`** (`airplane-mode` restored to `disabled` afterward).
+- **`adb monkey` Stability Soak (1,000 Events):** `adb shell monkey -p com.aptbeta.packettracer -s 42 --throttle 40 --pct-syskeys 0 -v 1000` → `Events injected: 1000`, `Dropped: keys=0 pointers=0 trackballs=0 flips=0 rotations=0`, `// Monkey finished` (Exit code `0`), **0 `FATAL EXCEPTION`**, **0 `ANR`**, **0 `FlutterError`/`Unhandled Exception`** in `logcat -d *:E`.
+
+---
+
+## 5. Closed-Loop Visual Verification Summary (Loops 1–4)
+
+- **Loop 1 Closed-Loop Visual Gate (`3674a84`, `Medium_Phone_API_36.1`):** **PASSED** — `12/12` major screens visually verified on emulator; `adb shell uiautomator dump` idle-state PASS confirming 20Hz idle rebuild elimination; `0` P0/P1 defects (1 minor `EventListDrawer` Time column spacing note fixed in Loop 4 Task 4.1).
+- **Loop 2 Closed-Loop Visual Gate (`1b991a3`, `Medium_Phone_API_36.1`):** **PASSED** — verified host STP/CDP/DTP suppression (`Events (2)` only between `SW0-Root <-> SW1`, 0 envelopes on `PC0`/`Web-DNS`) and live DNS + HTTP `200 OK` rendering in Lab 05.
+- **Loop 3 Closed-Loop Visual Gate (`dbb92fa`, `Medium_Phone_API_36.1`):** **PASSED** — verified all 7 Starter Labs, Lab 06 NAT/PAT + ACLs, Scenario PDU Dock, Complex PDU Creator, Lab 07 Port Security + SSH, and PC Desktop `Telnet / SSH Client` with `0` P0/P1 defects.
+- **Loop 4 Verification (`2accc3f` + `v1.1.0-beta+2` R8):** Online + Airplane Mode Android E2E pass, 1,000-event Monkey soak pass, and R8-shrunk release APK cold launch + `uiautomator dump` pass on `emulator-5554` (`0` crashes/errors).
+
+---
+
+## 6. Clean-Room & Offline Compliance Checklist
+
+- [x] **Zero `INTERNET` Permission:** Absent from `apps/android_packet_tracer/android/app/src/main/AndroidManifest.xml` and verified absent from all 4 release APKs via `aapt2 dump permissions`.
+- [x] **Zero Network / Telemetry Dependencies:** `sim_core`, `cli_framework`, and `vendor_cisco` depend only on `collection` and local workspace packages; `android_packet_tracer` uses only local plugins (`file_picker`, `share_plus`, `path_provider`).
+- [x] **100% Offline Simulation Proof:** Full Android E2E suite passes under `adb shell cmd connectivity airplane-mode enable`.
+- [x] **Clean-Room Educational Notice:** Present in `apps/android_packet_tracer/lib/app/about_dialog.dart` (`Independent clean-room educational network simulator; not affiliated with Cisco Systems, Inc.`). *(Note: `about_dialog.dart:26` retains `'Version 1.0.0-beta'` text outside Task 4.4's modified file scope.)*
+- [x] **Signing & Artifact Hygiene:** `.gitignore` excludes `**/android/key.properties`, `**/*.jks`, `**/*.keystore`, and `build/`; no keystores or build binaries are tracked in git.
+
+---
+
+## 7. Release Sign-Off Status
+
+- **Automated & R8 Build Checks:** **PASS** (`169/169` tests, `0` analyzer issues, `18.42 MiB` `arm64-v8a` APK, valid V2 signature, zero `INTERNET` permission, clean `emulator-5554` R8 launch & `uiautomator dump`).
+- **Pending Final Controller Gate:** Append live `v1.1.0-beta` REA Evidence IDs (`rea.inspect_apk_signature` & `rea.audit_release_exposure`) in Section 3.4 and complete final visual screenshot audit prior to `main` merge and `v1.1.0-beta` tag.
