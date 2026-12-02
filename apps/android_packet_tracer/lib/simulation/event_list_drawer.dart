@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:sim_core/sim_core.dart';
 import 'package:vendor_cisco/vendor_cisco.dart';
@@ -42,50 +44,71 @@ class EventListDrawer extends StatelessWidget {
             .where((e) => engine.visibleFilters.contains(e.protocol))
             .toList();
         final scheme = Theme.of(context).colorScheme;
+        final textScale = MediaQuery.textScalerOf(context).scale(1.0);
+        Widget filterAction(String label, VoidCallback onPressed) => TextButton(
+          style: TextButton.styleFrom(
+            visualDensity: VisualDensity.compact,
+            padding: const EdgeInsets.symmetric(horizontal: 6),
+            minimumSize: Size.zero,
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          ),
+          onPressed: onPressed,
+          child: Text(label),
+        );
+        final showAllButton = filterAction(
+          'Show All',
+          () => controller.setAllProtocolFilters(true),
+        );
+        final noneButton = filterAction(
+          'None',
+          () => controller.setAllProtocolFilters(false),
+        );
 
         return SafeArea(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 4, 8, 4),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        'Simulation Event List (${visibleEvents.length})',
-                        style: Theme.of(context).textTheme.titleMedium,
-                        overflow: TextOverflow.ellipsis,
-                      ),
+              LayoutBuilder(
+                builder: (context, constraints) {
+                  final wrapHeaderActions =
+                      textScale >= 1.4 && constraints.maxWidth < 480;
+                  return Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 4, 8, 4),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                'Simulation Event List (${visibleEvents.length})',
+                                style: Theme.of(context).textTheme.titleMedium,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                            if (!wrapHeaderActions) ...[
+                              showAllButton,
+                              noneButton,
+                            ],
+                            IconButton(
+                              tooltip: 'Close Event List',
+                              visualDensity: VisualDensity.compact,
+                              icon: const Icon(Icons.close),
+                              onPressed: () => Navigator.of(context).maybePop(),
+                            ),
+                          ],
+                        ),
+                        if (wrapHeaderActions)
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 4,
+                            children: [showAllButton, noneButton],
+                          ),
+                      ],
                     ),
-                    TextButton(
-                      style: TextButton.styleFrom(
-                        visualDensity: VisualDensity.compact,
-                        padding: const EdgeInsets.symmetric(horizontal: 6),
-                        minimumSize: Size.zero,
-                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                      ),
-                      onPressed: () => controller.setAllProtocolFilters(true),
-                      child: const Text('Show All'),
-                    ),
-                    TextButton(
-                      style: TextButton.styleFrom(
-                        visualDensity: VisualDensity.compact,
-                        padding: const EdgeInsets.symmetric(horizontal: 6),
-                        minimumSize: Size.zero,
-                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                      ),
-                      onPressed: () => controller.setAllProtocolFilters(false),
-                      child: const Text('None'),
-                    ),
-                    IconButton(
-                      tooltip: 'Close Event List',
-                      visualDensity: VisualDensity.compact,
-                      icon: const Icon(Icons.close),
-                      onPressed: () => Navigator.of(context).maybePop(),
-                    ),
-                  ],
-                ),
+                  );
+                },
               ),
               if (engine.bufferFull)
                 Container(
@@ -115,7 +138,10 @@ class EventListDrawer extends StatelessWidget {
                   ),
                 ),
               SizedBox(
-                height: 44,
+                height: math.max(
+                  44.0,
+                  MediaQuery.textScalerOf(context).scale(20.0) + 24.0,
+                ),
                 child: ListView(
                   scrollDirection: Axis.horizontal,
                   padding: const EdgeInsets.symmetric(horizontal: 12),
@@ -188,12 +214,15 @@ class EventListDrawer extends StatelessWidget {
                 child: const Row(
                   children: [
                     SizedBox(
-                      width: 48,
-                      child: Text(
-                        'Time',
-                        style: TextStyle(
-                          fontWeight: FontWeight.w600,
-                          fontSize: 11,
+                      width: 58,
+                      child: Padding(
+                        padding: EdgeInsets.only(right: 6),
+                        child: Text(
+                          'Time',
+                          style: TextStyle(
+                            fontWeight: FontWeight.w600,
+                            fontSize: 11,
+                          ),
                         ),
                       ),
                     ),
@@ -278,12 +307,15 @@ class EventListDrawer extends StatelessWidget {
                               child: Row(
                                 children: [
                                   SizedBox(
-                                    width: 48,
-                                    child: Text(
-                                      timeSec,
-                                      style: const TextStyle(
-                                        fontFamily: 'monospace',
-                                        fontSize: 11,
+                                    width: 58,
+                                    child: Padding(
+                                      padding: const EdgeInsets.only(right: 6),
+                                      child: Text(
+                                        timeSec,
+                                        style: const TextStyle(
+                                          fontFamily: 'monospace',
+                                          fontSize: 11,
+                                        ),
                                       ),
                                     ),
                                   ),

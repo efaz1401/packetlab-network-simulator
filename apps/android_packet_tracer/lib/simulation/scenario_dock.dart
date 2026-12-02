@@ -69,10 +69,9 @@ class ScenarioDock extends StatelessWidget {
                     ),
                     TextButton(
                       style: TextButton.styleFrom(
-                        visualDensity: VisualDensity.compact,
                         padding: const EdgeInsets.symmetric(horizontal: 8),
-                        minimumSize: const Size(0, 30),
-                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        minimumSize: const Size(48, 36),
+                        tapTargetSize: MaterialTapTargetSize.padded,
                       ),
                       onPressed: onOpenComplexPdu,
                       child: const Text('+ Complex'),
@@ -82,10 +81,9 @@ class ScenarioDock extends StatelessWidget {
                         tooltip: expanded
                             ? 'Collapse Scenario Dock'
                             : 'Expand Scenario Dock',
-                        visualDensity: VisualDensity.compact,
                         constraints: const BoxConstraints(
-                          minWidth: 32,
-                          minHeight: 32,
+                          minWidth: 48,
+                          minHeight: 48,
                         ),
                         padding: EdgeInsets.zero,
                         iconSize: 18,
@@ -97,10 +95,9 @@ class ScenarioDock extends StatelessWidget {
                     else if (onCloseEmpty != null)
                       IconButton(
                         tooltip: 'Hide Scenario Dock',
-                        visualDensity: VisualDensity.compact,
                         constraints: const BoxConstraints(
-                          minWidth: 32,
-                          minHeight: 32,
+                          minWidth: 48,
+                          minHeight: 48,
                         ),
                         padding: EdgeInsets.zero,
                         iconSize: 16,
@@ -177,10 +174,9 @@ class ScenarioDock extends StatelessWidget {
                             ),
                             IconButton(
                               tooltip: 'Fire PDU',
-                              visualDensity: VisualDensity.compact,
                               constraints: const BoxConstraints(
-                                minWidth: 32,
-                                minHeight: 32,
+                                minWidth: 48,
+                                minHeight: 48,
                               ),
                               padding: EdgeInsets.zero,
                               iconSize: 18,
@@ -189,10 +185,9 @@ class ScenarioDock extends StatelessWidget {
                             ),
                             IconButton(
                               tooltip: 'Delete PDU',
-                              visualDensity: VisualDensity.compact,
                               constraints: const BoxConstraints(
-                                minWidth: 32,
-                                minHeight: 32,
+                                minWidth: 48,
+                                minHeight: 48,
                               ),
                               padding: EdgeInsets.zero,
                               iconSize: 17,

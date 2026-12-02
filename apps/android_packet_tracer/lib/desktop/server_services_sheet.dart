@@ -204,6 +204,7 @@ class _ServerServicesSheetState extends State<ServerServicesSheet> {
               'GW: ${p.defaultRouter ?? '-'}  DNS: ${p.dnsServer ?? '-'}',
             ),
             trailing: IconButton(
+              tooltip: 'Delete DHCP pool',
               icon: const Icon(Icons.delete_outline, size: 18),
               onPressed: () {
                 setState(() => pools.remove(p));
@@ -287,6 +288,7 @@ class _ServerServicesSheetState extends State<ServerServicesSheet> {
             title: Text('${r.name}  [${r.type.name.toUpperCase()}]'),
             subtitle: Text(r.value),
             trailing: IconButton(
+              tooltip: 'Delete DNS record',
               icon: const Icon(Icons.delete_outline, size: 18),
               onPressed: () {
                 setState(() => _services.dnsRecords.remove(r));

@@ -659,7 +659,9 @@ class _WorkspaceScreenState extends State<WorkspaceScreen>
             actions: [
               IconButton(
                 tooltip: 'Add Note',
-                visualDensity: VisualDensity.compact,
+                visualDensity: isLandscape
+                    ? VisualDensity.compact
+                    : VisualDensity.standard,
                 icon: Icon(
                   _controller.activeTool == WorkspaceTool.note
                       ? Icons.sticky_note_2
@@ -673,7 +675,9 @@ class _WorkspaceScreenState extends State<WorkspaceScreen>
               ),
               IconButton(
                 tooltip: 'Toggle Port Labels',
-                visualDensity: VisualDensity.compact,
+                visualDensity: isLandscape
+                    ? VisualDensity.compact
+                    : VisualDensity.standard,
                 icon: Icon(
                   _controller.showPortLabels
                       ? Icons.label
@@ -683,7 +687,9 @@ class _WorkspaceScreenState extends State<WorkspaceScreen>
               ),
               IconButton(
                 tooltip: 'Power Cycle Devices',
-                visualDensity: VisualDensity.compact,
+                visualDensity: isLandscape
+                    ? VisualDensity.compact
+                    : VisualDensity.standard,
                 icon: const Icon(Icons.restart_alt),
                 onPressed: _controller.powerCycleAll,
               ),

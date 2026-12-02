@@ -1187,83 +1187,127 @@ class _ConsoleTerminalViewState extends State<_ConsoleTerminalView> {
           );
         }
         final scheme = Theme.of(context).colorScheme;
-        return Column(
-          children: [
-            if (!_confirmed)
-              Container(
-                width: double.infinity,
-                color: scheme.surfaceContainerHighest,
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                child: Row(
-                  children: [
-                    Icon(Icons.tune, size: 18, color: scheme.primary),
-                    const SizedBox(width: 8),
-                    const Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(
-                            'RS-232 Port Configuration',
-                            style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w600,
-                            ),
+        final textScale = MediaQuery.textScalerOf(context).scale(1.0);
+        return LayoutBuilder(
+          builder: (context, constraints) {
+            final stackConnect =
+                textScale >= 1.35 && constraints.maxWidth < 480;
+            final compactLandscape = constraints.maxHeight < 280;
+            final connectButton = FilledButton.tonal(
+              style: FilledButton.styleFrom(
+                visualDensity: VisualDensity.compact,
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
+              onPressed: () => setState(() => _confirmed = true),
+              child: const Text('Connect'),
+            );
+            final rs232Details = Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  'RS-232 Port Configuration',
+                  style: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                  ),
+                  maxLines: stackConnect ? 2 : 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                Text(
+                  '9600 bps, 8 Data Bits, Parity None, 1 Stop Bit, Flow Control None',
+                  style: const TextStyle(fontSize: 11),
+                  maxLines: stackConnect ? null : (compactLandscape ? 1 : 2),
+                  overflow: stackConnect
+                      ? TextOverflow.visible
+                      : TextOverflow.ellipsis,
+                ),
+              ],
+            );
+            return Column(
+              children: [
+                if (!_confirmed)
+                  Container(
+                    width: double.infinity,
+                    color: scheme.surfaceContainerHighest,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 8,
+                    ),
+                    child: stackConnect
+                        ? Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Icon(
+                                    Icons.tune,
+                                    size: 18,
+                                    color: scheme.primary,
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Expanded(child: rs232Details),
+                                ],
+                              ),
+                              const SizedBox(height: 6),
+                              Align(
+                                alignment: Alignment.centerRight,
+                                child: connectButton,
+                              ),
+                            ],
+                          )
+                        : Row(
+                            children: [
+                              Icon(Icons.tune, size: 18, color: scheme.primary),
+                              const SizedBox(width: 8),
+                              Expanded(child: rs232Details),
+                              const SizedBox(width: 8),
+                              connectButton,
+                            ],
                           ),
-                          Text(
-                            '9600 bps, 8 Data Bits, Parity None, 1 Stop Bit, Flow Control None',
+                  )
+                else
+                  Container(
+                    width: double.infinity,
+                    color: scheme.surfaceContainerHighest,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 2,
+                    ),
+                    child: Row(
+                      children: [
+                        const Expanded(
+                          child: Text(
+                            'RS-232: 9600-8-N-1 (Connected)',
                             style: TextStyle(fontSize: 11),
+                            overflow: TextOverflow.ellipsis,
                           ),
-                        ],
-                      ),
+                        ),
+                        TextButton(
+                          style: TextButton.styleFrom(
+                            visualDensity: VisualDensity.compact,
+                            padding: const EdgeInsets.symmetric(horizontal: 6),
+                            minimumSize: Size.zero,
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          ),
+                          onPressed: () => setState(() => _confirmed = false),
+                          child: const Text('Port Settings'),
+                        ),
+                      ],
                     ),
-                    const SizedBox(width: 8),
-                    FilledButton.tonal(
-                      style: FilledButton.styleFrom(
-                        visualDensity: VisualDensity.compact,
-                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                      ),
-                      onPressed: () => setState(() => _confirmed = true),
-                      child: const Text('Connect'),
-                    ),
-                  ],
+                  ),
+                Expanded(
+                  child: IosTerminalSheet(
+                    controller: widget.controller,
+                    device: peer.device,
+                    embedded: true,
+                  ),
                 ),
-              )
-            else
-              Container(
-                width: double.infinity,
-                color: scheme.surfaceContainerHighest,
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
-                child: Row(
-                  children: [
-                    const Expanded(
-                      child: Text(
-                        'RS-232: 9600-8-N-1 (Connected)',
-                        style: TextStyle(fontSize: 11),
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                    TextButton(
-                      style: TextButton.styleFrom(
-                        visualDensity: VisualDensity.compact,
-                        padding: const EdgeInsets.symmetric(horizontal: 6),
-                        minimumSize: Size.zero,
-                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                      ),
-                      onPressed: () => setState(() => _confirmed = false),
-                      child: const Text('Port Settings'),
-                    ),
-                  ],
-                ),
-              ),
-            Expanded(
-              child: IosTerminalSheet(
-                controller: widget.controller,
-                device: peer.device,
-                embedded: true,
-              ),
-            ),
-          ],
+              ],
+            );
+          },
         );
       },
     );

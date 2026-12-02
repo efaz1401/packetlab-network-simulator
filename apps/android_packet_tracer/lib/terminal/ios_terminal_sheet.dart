@@ -218,6 +218,11 @@ class _IosTerminalSheetState extends State<IosTerminalSheet> {
             available.isFinite ? (available - effectiveBottom) : double.infinity;
         final compact = usableHeight < 210.0;
         final narrowHeader = constraints.maxWidth < 430.0;
+        final scaledAccessoryText = MediaQuery.textScalerOf(context).scale(12.0);
+        final accessoryHeight = math.max(
+          compact ? 38.0 : 48.0,
+          scaledAccessoryText + (compact ? 16.0 : 22.0),
+        );
         return Padding(
           padding: EdgeInsets.only(bottom: effectiveBottom),
           child: Material(
@@ -428,13 +433,20 @@ class _IosTerminalSheetState extends State<IosTerminalSheet> {
                 padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                 child: Row(
                   children: [
-                    Text(
-                      _session.prompt,
-                      style: const TextStyle(
-                        fontFamily: 'monospace',
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
-                        color: Color(0xFF7EE787),
+                    ConstrainedBox(
+                      constraints: BoxConstraints(
+                        maxWidth: constraints.maxWidth * 0.45,
+                      ),
+                      child: Text(
+                        _session.prompt,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontFamily: 'monospace',
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                          color: Color(0xFF7EE787),
+                        ),
                       ),
                     ),
                     const SizedBox(width: 6),
@@ -482,7 +494,7 @@ class _IosTerminalSheetState extends State<IosTerminalSheet> {
                   top: false,
                   bottom: !widget.embedded && effectiveBottom == 0,
                   child: SizedBox(
-                    height: compact ? 38 : 48,
+                    height: accessoryHeight,
                     child: ListView(
                       scrollDirection: Axis.horizontal,
                       padding: EdgeInsets.symmetric(

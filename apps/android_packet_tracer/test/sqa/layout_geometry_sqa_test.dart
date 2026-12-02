@@ -3,6 +3,7 @@ import 'package:android_packet_tracer/desktop/pc_desktop_sheet.dart';
 import 'package:android_packet_tracer/main.dart';
 import 'package:android_packet_tracer/sheets/workspace_list_sheet.dart';
 import 'package:android_packet_tracer/simulation/complex_pdu_sheet.dart';
+import 'package:android_packet_tracer/simulation/event_list_drawer.dart';
 import 'package:android_packet_tracer/simulation/scenario_dock.dart';
 import 'package:android_packet_tracer/simulation/simulation_bar.dart';
 import 'package:android_packet_tracer/state/workspace_controller.dart';
@@ -811,6 +812,91 @@ void main() {
 
       expect(find.byKey(const ValueKey('cli_input_field')), findsOneWidget);
       expect(find.textContaining('R-SSH'), findsWidgets);
+      expect(tester.takeException(), isNull);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      ctrl.dispose();
+    },
+  );
+
+  testWidgets(
+    'event_list_drawer_time_column_separates_three_digit_seconds_from_last_at',
+    (tester) async {
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      const viewport = Size(360, 800);
+      tester.view.physicalSize = viewport;
+      tester.view.devicePixelRatio = 1.0;
+
+      final ctrl = WorkspaceController(startTicker: false);
+      final r0 = ctrl.addDeviceFromTemplate(
+        'cisco',
+        'cisco_1941',
+        const Offset(100, 160),
+      );
+      final sw0 = ctrl.addDeviceFromTemplate(
+        'cisco',
+        'cisco_2960',
+        const Offset(260, 160),
+      );
+      ctrl.engine.tick(216000);
+      ctrl.engine.recordFrameEvent(
+        protocol: ProtocolType.icmp,
+        lastDeviceId: r0.id,
+        atDeviceId: sw0.id,
+        ingressPortName: 'FastEthernet0/1',
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: EventListDrawer(
+              controller: ctrl,
+              onInspectEvent: (_) {},
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final headerTimeRect = tester.getRect(find.text('Time'));
+      final headerLastAtRect = tester.getRect(find.text('Last -> At'));
+      expect(
+        headerLastAtRect.left - headerTimeRect.right,
+        greaterThanOrEqualTo(6.0),
+        reason: 'Header Time and Last -> At need >= 6dp separation',
+      );
+      expect(
+        headerLastAtRect.left - headerTimeRect.left,
+        greaterThanOrEqualTo(58.0),
+        reason: 'Time column should be at least 58dp wide',
+      );
+
+      final timeFinder = find.text('216.000');
+      final routeFinder = find.text('Router0 -> Switch0');
+      expect(timeFinder, findsOneWidget);
+      expect(routeFinder, findsOneWidget);
+
+      final timeRect = tester.getRect(timeFinder);
+      final routeRect = tester.getRect(routeFinder);
+      expect(
+        timeRect.overlaps(routeRect),
+        isFalse,
+        reason: '216.000 $timeRect overlaps $routeRect',
+      );
+      expect(
+        routeRect.left - timeRect.right,
+        greaterThanOrEqualTo(6.0),
+        reason: '216.000 $timeRect should have >= 6dp gap before $routeRect',
+      );
+      expect(
+        routeRect.left - timeRect.left,
+        greaterThanOrEqualTo(58.0),
+        reason: 'Row Time column should be at least 58dp wide',
+      );
       expect(tester.takeException(), isNull);
 
       await tester.pumpWidget(const SizedBox.shrink());

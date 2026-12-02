@@ -316,15 +316,18 @@ class _TopologyCanvasState extends State<TopologyCanvas> {
                       children: [
                         // Grid + cable lines + link lights + port labels
                         Positioned.fill(
-                          child: GestureDetector(
-                            behavior: HitTestBehavior.opaque,
-                            onTapUp: _handleBackgroundTap,
-                            child: CustomPaint(
-                              painter: _TopologyLinksPainter(
-                                topology: topo,
-                                showPortLabels: ctrl.showPortLabels,
-                                colorScheme: Theme.of(context).colorScheme,
-                                revision: ctrl.paintRevision,
+                          child: Semantics(
+                            label: 'Network topology canvas',
+                            child: GestureDetector(
+                              behavior: HitTestBehavior.opaque,
+                              onTapUp: _handleBackgroundTap,
+                              child: CustomPaint(
+                                painter: _TopologyLinksPainter(
+                                  topology: topo,
+                                  showPortLabels: ctrl.showPortLabels,
+                                  colorScheme: Theme.of(context).colorScheme,
+                                  revision: ctrl.paintRevision,
+                                ),
                               ),
                             ),
                           ),
@@ -410,10 +413,9 @@ class _TopologyCanvasState extends State<TopologyCanvas> {
                         children: [
                           IconButton(
                             tooltip: 'Zoom Out',
-                            visualDensity: VisualDensity.compact,
                             constraints: const BoxConstraints(
-                              minWidth: 36,
-                              minHeight: 36,
+                              minWidth: 48,
+                              minHeight: 48,
                             ),
                             padding: EdgeInsets.zero,
                             iconSize: 18,
@@ -422,10 +424,9 @@ class _TopologyCanvasState extends State<TopologyCanvas> {
                           ),
                           IconButton(
                             tooltip: 'Fit to Screen',
-                            visualDensity: VisualDensity.compact,
                             constraints: const BoxConstraints(
-                              minWidth: 36,
-                              minHeight: 36,
+                              minWidth: 48,
+                              minHeight: 48,
                             ),
                             padding: EdgeInsets.zero,
                             iconSize: 18,
@@ -434,10 +435,9 @@ class _TopologyCanvasState extends State<TopologyCanvas> {
                           ),
                           IconButton(
                             tooltip: 'Zoom In',
-                            visualDensity: VisualDensity.compact,
                             constraints: const BoxConstraints(
-                              minWidth: 36,
-                              minHeight: 36,
+                              minWidth: 48,
+                              minHeight: 48,
                             ),
                             padding: EdgeInsets.zero,
                             iconSize: 18,
@@ -475,11 +475,18 @@ class _TopologyCanvasState extends State<TopologyCanvas> {
                                   overflow: TextOverflow.ellipsis,
                                 ),
                               ),
-                              const SizedBox(width: 8),
-                              InkWell(
-                                onTap: () =>
+                              const SizedBox(width: 4),
+                              IconButton(
+                                tooltip: 'Cancel wiring',
+                                constraints: const BoxConstraints(
+                                  minWidth: 48,
+                                  minHeight: 48,
+                                ),
+                                padding: EdgeInsets.zero,
+                                iconSize: 18,
+                                icon: const Icon(Icons.close),
+                                onPressed: () =>
                                     ctrl.setActiveTool(WorkspaceTool.select),
-                                child: const Icon(Icons.close, size: 18),
                               ),
                             ],
                           ),
@@ -666,7 +673,11 @@ class _CanvasNotePill extends StatelessWidget {
       onTap: onTap,
       onPanUpdate: (d) => onDrag(d.delta),
       child: Container(
-        constraints: const BoxConstraints(maxWidth: 180),
+        constraints: const BoxConstraints(
+          minWidth: 48,
+          minHeight: 48,
+          maxWidth: 180,
+        ),
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
         decoration: BoxDecoration(
           color: fillColor,
@@ -736,14 +747,16 @@ class _DeviceActionPill extends StatelessWidget {
 
     final deleteButton = IconButton(
       tooltip: 'Delete Device',
-      visualDensity: VisualDensity.compact,
+      constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+      padding: EdgeInsets.zero,
       icon: Icon(Icons.delete_outline, color: scheme.error),
       onPressed: onDelete,
     );
 
     final dismissButton = IconButton(
       tooltip: 'Close',
-      visualDensity: VisualDensity.compact,
+      constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+      padding: EdgeInsets.zero,
       iconSize: 18,
       icon: const Icon(Icons.close),
       onPressed: onDismiss,
@@ -783,28 +796,32 @@ class _DeviceActionPill extends StatelessWidget {
                           child: InkWell(
                             borderRadius: BorderRadius.circular(12),
                             onTap: action.onPressed,
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 4,
-                                vertical: 6,
-                              ),
-                              child: Column(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Icon(action.icon, size: 18),
-                                  const SizedBox(height: 2),
-                                  FittedBox(
-                                    fit: BoxFit.scaleDown,
-                                    child: Text(
-                                      action.label,
-                                      maxLines: 1,
-                                      softWrap: false,
-                                      style: Theme.of(context)
-                                          .textTheme
-                                          .labelSmall,
+                            child: ConstrainedBox(
+                              constraints: const BoxConstraints(minHeight: 48),
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 4,
+                                  vertical: 6,
+                                ),
+                                child: Column(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(action.icon, size: 18),
+                                    const SizedBox(height: 2),
+                                    FittedBox(
+                                      fit: BoxFit.scaleDown,
+                                      child: Text(
+                                        action.label,
+                                        maxLines: 1,
+                                        softWrap: false,
+                                        style: Theme.of(context)
+                                            .textTheme
+                                            .labelSmall,
+                                      ),
                                     ),
-                                  ),
-                                ],
+                                  ],
+                                ),
                               ),
                             ),
                           ),

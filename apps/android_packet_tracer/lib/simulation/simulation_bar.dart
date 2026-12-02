@@ -83,15 +83,19 @@ class SimulationBar extends StatelessWidget {
                     return Padding(
                       padding: EdgeInsets.symmetric(
                         horizontal: horizontalPad,
-                        vertical: 6,
+                        vertical: 4,
                       ),
-                      child: _fitFullWidthRow(innerWidth, [
-                        _buildModeToggle(context),
-                        const SizedBox(width: 4),
-                        _buildSimplePduButton(context, scheme),
-                        const SizedBox(width: 4),
-                        _buildRealtimeTrailing(context),
-                      ]),
+                      child: Wrap(
+                        alignment: WrapAlignment.spaceBetween,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        spacing: 6,
+                        runSpacing: 2,
+                        children: [
+                          _buildModeToggle(context),
+                          _buildSimplePduButton(context, scheme),
+                          _buildRealtimeTrailing(context),
+                        ],
+                      ),
                     );
                   }
 
@@ -102,18 +106,30 @@ class SimulationBar extends StatelessWidget {
                     ),
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        _fitFullWidthRow(innerWidth, [
-                          _buildModeToggle(context),
-                          const SizedBox(width: 4),
-                          _buildSimplePduButton(context, scheme),
-                          const SizedBox(width: 4),
-                          _buildEventsButton(context),
-                        ]),
+                        Wrap(
+                          alignment: WrapAlignment.spaceBetween,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          spacing: 6,
+                          runSpacing: 2,
+                          children: [
+                            _buildModeToggle(context),
+                            _buildSimplePduButton(context, scheme),
+                            _buildEventsButton(context),
+                          ],
+                        ),
                         const SizedBox(height: 2),
-                        _fitFullWidthRow(
-                          innerWidth,
-                          _buildPlaybackControls(context, scheme),
+                        Wrap(
+                          alignment: WrapAlignment.spaceBetween,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          spacing: 2,
+                          runSpacing: 2,
+                          children: _buildPlaybackControls(
+                            context,
+                            scheme,
+                            isLandscape: false,
+                          ),
                         ),
                       ],
                     ),
@@ -146,9 +162,9 @@ class SimulationBar extends StatelessWidget {
     return SegmentedButton<SimMode>(
       showSelectedIcon: false,
       style: ButtonStyle(
-        visualDensity: VisualDensity.compact,
-        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-        minimumSize: const WidgetStatePropertyAll(Size(0, 34)),
+        visualDensity: VisualDensity.standard,
+        tapTargetSize: MaterialTapTargetSize.padded,
+        minimumSize: const WidgetStatePropertyAll(Size(48, 38)),
         padding: const WidgetStatePropertyAll(
           EdgeInsets.symmetric(horizontal: 6),
         ),
@@ -168,13 +184,13 @@ class SimulationBar extends StatelessWidget {
   Widget _buildSimplePduButton(BuildContext context, ColorScheme scheme) {
     final isActive = controller.activeTool == WorkspaceTool.simplePdu;
     return ActionChip(
-      visualDensity: VisualDensity.compact,
-      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-      padding: const EdgeInsets.symmetric(horizontal: 2),
+      visualDensity: VisualDensity.standard,
+      materialTapTargetSize: MaterialTapTargetSize.padded,
+      padding: const EdgeInsets.symmetric(horizontal: 4),
       labelPadding: const EdgeInsets.only(left: 2, right: 4),
       avatar: Icon(
         Icons.mail_outline,
-        size: 15,
+        size: 16,
         color: isActive ? scheme.onPrimaryContainer : null,
       ),
       backgroundColor: isActive ? scheme.primaryContainer : null,
@@ -194,10 +210,10 @@ class SimulationBar extends StatelessWidget {
       children: [
         OutlinedButton.icon(
           style: OutlinedButton.styleFrom(
-            visualDensity: VisualDensity.compact,
-            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-            minimumSize: const Size(0, 34),
-            padding: const EdgeInsets.symmetric(horizontal: 6),
+            visualDensity: VisualDensity.standard,
+            tapTargetSize: MaterialTapTargetSize.padded,
+            minimumSize: const Size(48, 36),
+            padding: const EdgeInsets.symmetric(horizontal: 8),
           ),
           onPressed: controller.fastForward30s,
           icon: const Icon(Icons.fast_forward, size: 15),
@@ -227,9 +243,9 @@ class SimulationBar extends StatelessWidget {
       isLabelVisible: controller.engine.historyLog.isNotEmpty,
       child: OutlinedButton.icon(
         style: OutlinedButton.styleFrom(
-          visualDensity: VisualDensity.compact,
-          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-          minimumSize: const Size(0, 34),
+          visualDensity: VisualDensity.standard,
+          tapTargetSize: MaterialTapTargetSize.padded,
+          minimumSize: const Size(48, 36),
           padding: const EdgeInsets.symmetric(horizontal: 8),
         ),
         onPressed: onOpenEvents,
@@ -244,18 +260,26 @@ class SimulationBar extends StatelessWidget {
 
   List<Widget> _buildPlaybackControls(
     BuildContext context,
-    ColorScheme scheme,
-  ) {
+    ColorScheme scheme, {
+    bool isLandscape = true,
+  }) {
+    final density =
+        isLandscape ? VisualDensity.compact : VisualDensity.standard;
+    final boxConstraints = isLandscape
+        ? null
+        : const BoxConstraints(minWidth: 48, minHeight: 48);
     return [
       IconButton(
         tooltip: 'Step Back',
-        visualDensity: VisualDensity.compact,
+        visualDensity: density,
+        constraints: boxConstraints,
         icon: const Icon(Icons.skip_previous),
         onPressed: controller.stepBackward,
       ),
       IconButton(
         tooltip: controller.isAutoPlaying ? 'Pause' : 'Play',
-        visualDensity: VisualDensity.compact,
+        visualDensity: density,
+        constraints: boxConstraints,
         icon: Icon(
           controller.isAutoPlaying ? Icons.pause_circle : Icons.play_circle,
         ),
@@ -263,13 +287,15 @@ class SimulationBar extends StatelessWidget {
       ),
       IconButton(
         tooltip: 'Step Forward',
-        visualDensity: VisualDensity.compact,
+        visualDensity: density,
+        constraints: boxConstraints,
         icon: const Icon(Icons.skip_next),
         onPressed: controller.stepForward,
       ),
       IconButton(
         tooltip: 'Reset Simulation',
-        visualDensity: VisualDensity.compact,
+        visualDensity: density,
+        constraints: boxConstraints,
         icon: const Icon(Icons.replay),
         onPressed: controller.resetSimulation,
       ),
@@ -277,9 +303,9 @@ class SimulationBar extends StatelessWidget {
         message: 'Playback Speed',
         child: OutlinedButton(
           style: OutlinedButton.styleFrom(
-            visualDensity: VisualDensity.compact,
-            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-            minimumSize: const Size(48, 32),
+            visualDensity: density,
+            tapTargetSize: MaterialTapTargetSize.padded,
+            minimumSize: const Size(48, 36),
             padding: const EdgeInsets.symmetric(horizontal: 8),
           ),
           onPressed: _cyclePlaybackSpeed,
@@ -291,7 +317,8 @@ class SimulationBar extends StatelessWidget {
       ),
       IconButton(
         tooltip: 'Constant Delay',
-        visualDensity: VisualDensity.compact,
+        visualDensity: density,
+        constraints: boxConstraints,
         isSelected: controller.constantDelay,
         style: IconButton.styleFrom(
           backgroundColor:

@@ -59,6 +59,18 @@ class _DeviceConfigSheetState extends State<DeviceConfigSheet> {
     _loadSelectedIfaceFields();
   }
 
+  @override
+  void didUpdateWidget(DeviceConfigSheet oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.device.id != widget.device.id) {
+      _hostnameCtrl.text = widget.device.config.hostname;
+      _selectedIface = _ifaceNames.isNotEmpty ? _ifaceNames.first : '';
+      _loadSelectedIfaceFields();
+      _iosLog.clear();
+      _feedback = null;
+    }
+  }
+
   void _loadSelectedIfaceFields() {
     final cfg = widget.device.config.interfaces[_selectedIface];
     _ipCtrl.text = cfg?.ip?.toString() ?? '';
@@ -176,28 +188,24 @@ class _DeviceConfigSheetState extends State<DeviceConfigSheet> {
                 // Global Settings
                 Text('Global', style: Theme.of(context).textTheme.titleSmall),
                 const SizedBox(height: 8),
-                Row(
-                  children: [
-                    Expanded(
-                      child: TextField(
-                        key: const ValueKey('config_hostname_field'),
-                        controller: _hostnameCtrl,
-                        decoration: const InputDecoration(
-                          labelText: 'Hostname',
-                          border: OutlineInputBorder(),
-                          isDense: true,
-                        ),
-                      ),
+                _buildFieldWithAction(
+                  context,
+                  field: TextField(
+                    key: const ValueKey('config_hostname_field'),
+                    controller: _hostnameCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Hostname',
+                      border: OutlineInputBorder(),
+                      isDense: true,
                     ),
-                    const SizedBox(width: 8),
-                    FilledButton(
-                      onPressed: () {
-                        final h = _hostnameCtrl.text.trim();
-                        if (h.isNotEmpty) _dispatchConfig(['hostname $h']);
-                      },
-                      child: const Text('Apply Hostname'),
-                    ),
-                  ],
+                  ),
+                  action: FilledButton(
+                    onPressed: () {
+                      final h = _hostnameCtrl.text.trim();
+                      if (h.isNotEmpty) _dispatchConfig(['hostname $h']);
+                    },
+                    child: const Text('Apply Hostname'),
+                  ),
                 ),
                 const SizedBox(height: 8),
                 Wrap(
@@ -492,33 +500,29 @@ class _DeviceConfigSheetState extends State<DeviceConfigSheet> {
                     ],
                   ),
                   const SizedBox(height: 8),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: TextField(
-                          controller: _routeHopCtrl,
-                          decoration: const InputDecoration(
-                            labelText: 'Next Hop',
-                            border: OutlineInputBorder(),
-                            isDense: true,
-                          ),
-                        ),
+                  _buildFieldWithAction(
+                    context,
+                    field: TextField(
+                      controller: _routeHopCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'Next Hop',
+                        border: OutlineInputBorder(),
+                        isDense: true,
                       ),
-                      const SizedBox(width: 8),
-                      FilledButton.tonal(
-                        onPressed: () {
-                          final net = _routeNetCtrl.text.trim();
-                          final mask = _routeMaskCtrl.text.trim();
-                          final hop = _routeHopCtrl.text.trim();
-                          if (net.isNotEmpty &&
-                              mask.isNotEmpty &&
-                              hop.isNotEmpty) {
-                            _dispatchConfig(['ip route $net $mask $hop']);
-                          }
-                        },
-                        child: const Text('Add Route'),
-                      ),
-                    ],
+                    ),
+                    action: FilledButton.tonal(
+                      onPressed: () {
+                        final net = _routeNetCtrl.text.trim();
+                        final mask = _routeMaskCtrl.text.trim();
+                        final hop = _routeHopCtrl.text.trim();
+                        if (net.isNotEmpty &&
+                            mask.isNotEmpty &&
+                            hop.isNotEmpty) {
+                          _dispatchConfig(['ip route $net $mask $hop']);
+                        }
+                      },
+                      child: const Text('Add Route'),
+                    ),
                   ),
                 ],
 
@@ -580,6 +584,35 @@ class _DeviceConfigSheetState extends State<DeviceConfigSheet> {
           ),
         ],
       ),
+    );
+  }
+
+  Widget _buildFieldWithAction(
+    BuildContext context, {
+    required Widget field,
+    required Widget action,
+  }) {
+    final textScale = MediaQuery.textScalerOf(context).scale(1.0);
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        if (textScale >= 1.35 && constraints.maxWidth < 480) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              field,
+              const SizedBox(height: 8),
+              Align(alignment: Alignment.centerRight, child: action),
+            ],
+          );
+        }
+        return Row(
+          children: [
+            Expanded(child: field),
+            const SizedBox(width: 8),
+            action,
+          ],
+        );
+      },
     );
   }
 
