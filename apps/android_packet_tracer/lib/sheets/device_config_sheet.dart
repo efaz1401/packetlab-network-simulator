@@ -235,6 +235,7 @@ class _DeviceConfigSheetState extends State<DeviceConfigSheet> {
                   ),
                   const SizedBox(height: 8),
                   DropdownButtonFormField<String>(
+                    key: ValueKey('iface_${widget.device.id}'),
                     initialValue: _selectedIface,
                     isExpanded: true,
                     decoration: const InputDecoration(

@@ -573,4 +573,59 @@ void main() {
       expect(find.textContaining('Hits:'), findsOneWidget);
     },
   );
+
+  testWidgets(
+    'device_config_sheet_resets_interface_dropdown_when_reused_across_devices',
+    (tester) async {
+      final ctrl = WorkspaceController(startTicker: false);
+      addTearDown(ctrl.dispose);
+
+      final r0 = ctrl.addDeviceFromTemplate(
+        'cisco',
+        'cisco_1941',
+        const Offset(100, 100),
+      );
+      final sw0 = ctrl.addDeviceFromTemplate(
+        'cisco',
+        'cisco_2960',
+        const Offset(260, 100),
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(body: DeviceConfigSheet(controller: ctrl, device: r0)),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Router0 — Quick Config'), findsOneWidget);
+      expect(find.text('GigabitEthernet0/0'), findsOneWidget);
+      expect(
+        find.byKey(ValueKey('iface_${r0.id}')),
+        findsOneWidget,
+      );
+
+      // Change dropdown selection to Serial0/0/0 before swapping to a switch.
+      await tester.tap(find.byKey(ValueKey('iface_${r0.id}')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Serial0/0/0').last);
+      await tester.pumpAndSettle();
+      expect(find.text('Serial0/0/0'), findsOneWidget);
+
+      // Update the exact same DeviceConfigSheet slot from Router0 -> Switch0.
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(body: DeviceConfigSheet(controller: ctrl, device: sw0)),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
+      expect(find.text('Switch0 — Quick Config'), findsOneWidget);
+      expect(find.text('FastEthernet0/1'), findsOneWidget);
+      expect(
+        find.byKey(ValueKey('iface_${sw0.id}')),
+        findsOneWidget,
+      );
+    },
+  );
 }
