@@ -1,3 +1,4 @@
+import 'package:cli_framework/cli_framework.dart';
 import 'package:flutter/material.dart';
 import 'package:sim_core/sim_core.dart';
 import 'package:vendor_cisco/vendor_cisco.dart';
@@ -77,23 +78,40 @@ class _DeviceConfigSheetState extends State<DeviceConfigSheet> {
     super.dispose();
   }
 
+  void _ensurePrivExec(TerminalSession session, {bool logEnable = false}) {
+    final dialect = session.dialect;
+    if (dialect is! CiscoIosDialect) return;
+    if (dialect.isAwaitingConsolePassword) {
+      session.executeLine(
+        widget.device.config.lines['con 0']?.password ?? '',
+      );
+    }
+    if (dialect.isAwaitingEnablePassword) {
+      session.executeLine(
+        widget.device.config.enableSecret ??
+            widget.device.config.enablePassword ??
+            '',
+      );
+    }
+    if (dialect.mode == IosMode.userExec) {
+      session.executeLine('enable');
+      if (logEnable) _iosLog.add('enable');
+      if (session.isAwaitingPassword) {
+        session.executeLine(
+          widget.device.config.enableSecret ??
+              widget.device.config.enablePassword ??
+              '',
+        );
+      }
+    } else if (dialect.mode != IosMode.privExec) {
+      session.executeLine('end');
+    }
+  }
+
   void _dispatchConfig(List<String> configLines) {
     final session = widget.controller.terminalFor(widget.device.id);
-    final dialect = session.dialect;
-    if (dialect is CiscoIosDialect) {
-      if (dialect.mode == IosMode.userExec) {
-        session.executeLine('enable');
-        _iosLog.add('enable');
-        if (session.isAwaitingPassword) {
-          final secret = widget.device.config.enableSecret ??
-              widget.device.config.enablePassword ??
-              '';
-          session.executeLine(secret);
-        }
-      }
-      if (dialect.mode != IosMode.privExec) {
-        session.executeLine('end');
-      }
+    if (session.dialect is CiscoIosDialect) {
+      _ensurePrivExec(session, logEnable: true);
       session.executeLine('configure terminal');
       _iosLog.add('configure terminal');
     }
@@ -116,21 +134,7 @@ class _DeviceConfigSheetState extends State<DeviceConfigSheet> {
 
   void _dispatchExec(String execCmd) {
     final session = widget.controller.terminalFor(widget.device.id);
-    final dialect = session.dialect;
-    if (dialect is CiscoIosDialect) {
-      if (dialect.mode == IosMode.userExec) {
-        session.executeLine('enable');
-        if (session.isAwaitingPassword) {
-          session.executeLine(
-            widget.device.config.enableSecret ??
-                widget.device.config.enablePassword ??
-                '',
-          );
-        }
-      } else if (dialect.mode != IosMode.privExec) {
-        session.executeLine('end');
-      }
-    }
+    _ensurePrivExec(session);
     final out = session.executeLine(execCmd);
     _iosLog.add(execCmd);
     widget.controller.markDirty();

@@ -8,6 +8,9 @@ import '../state/workspace_controller.dart';
 import '../terminal/ios_terminal_sheet.dart';
 import 'server_services_sheet.dart';
 
+const String _kOverloadErrorMsg =
+    'Simulation paused due to high traffic (possible broadcast storm).';
+
 enum _PcDesktopApp {
   home,
   ipConfig,
@@ -129,13 +132,12 @@ class _PcDesktopSheetState extends State<PcDesktopSheet> {
           label: 'Web Browser',
           onTap: () => setState(() => _activeApp = _PcDesktopApp.webBrowser),
         ),
-        if (widget.device.role == DeviceRole.pc)
-          _DesktopTile(
-            icon: Icons.settings_input_hdmi,
-            label: 'Terminal',
-            onTap: () =>
-                setState(() => _activeApp = _PcDesktopApp.consoleTerminal),
-          ),
+        _DesktopTile(
+          icon: Icons.settings_input_hdmi,
+          label: 'Terminal',
+          onTap: () =>
+              setState(() => _activeApp = _PcDesktopApp.consoleTerminal),
+        ),
         if (widget.device.role == DeviceRole.server)
           _DesktopTile(
             icon: Icons.dns_outlined,
@@ -288,33 +290,41 @@ class _IpConfigViewState extends State<_IpConfigView> {
       ..dhcp = false
       ..gateway = gw
       ..dns = dns;
+    widget.device.runtime.ipConflictWarning = null;
     widget.controller.topology.recomputeLinkStates();
     widget.controller.markDirty();
     setState(() => _statusMsg = 'IP configuration saved.');
   }
 
   void _requestDhcp() {
-    final job = widget.controller.engine.startDhcpRenew(
-      widget.device.id,
-      'FastEthernet0',
-    );
-    if (widget.controller.engine.mode == SimMode.realtime) {
-      widget.controller.engine.runUntil(() => job.isDone, maxMs: 6000);
+    widget.device.runtime.ipConflictWarning = null;
+    try {
+      final job = widget.controller.engine.startDhcpRenew(
+        widget.device.id,
+        'FastEthernet0',
+      );
+      if (widget.controller.engine.mode == SimMode.realtime) {
+        widget.controller.engine.runUntil(() => job.isDone, maxMs: 6000);
+      }
+      final nic = widget.device.config.interfaces['FastEthernet0'];
+      final host = widget.device.config.host ?? HostIpConfig();
+      _ipCtrl.text = nic?.ip?.toString() ?? '';
+      _maskCtrl.text = nic?.mask?.toString() ?? '';
+      _gwCtrl.text = host.gateway?.toString() ?? '';
+      _dnsCtrl.text = host.dns?.toString() ?? '';
+      widget.controller.markDirty();
+      setState(() {
+        _statusMsg = job.succeeded
+            ? 'DHCP request successful.'
+            : (job.assignedApipa
+                  ? 'DHCP failed. APIPA is being used.'
+                  : 'DHCP request in progress (step simulation).');
+      });
+    } on SimulationOverloadException {
+      setState(() {
+        _statusMsg = _kOverloadErrorMsg;
+      });
     }
-    final nic = widget.device.config.interfaces['FastEthernet0'];
-    final host = widget.device.config.host ?? HostIpConfig();
-    _ipCtrl.text = nic?.ip?.toString() ?? '';
-    _maskCtrl.text = nic?.mask?.toString() ?? '';
-    _gwCtrl.text = host.gateway?.toString() ?? '';
-    _dnsCtrl.text = host.dns?.toString() ?? '';
-    widget.controller.markDirty();
-    setState(() {
-      _statusMsg = job.succeeded
-          ? 'DHCP request successful.'
-          : (job.assignedApipa
-                ? 'DHCP failed. APIPA is being used.'
-                : 'DHCP request in progress (step simulation).');
-    });
   }
 
   @override
@@ -328,6 +338,49 @@ class _IpConfigViewState extends State<_IpConfigView> {
         16 + MediaQuery.viewInsetsOf(context).bottom,
       ),
       children: [
+        ListenableBuilder(
+          listenable: widget.controller,
+          builder: (context, _) {
+            final conflict = widget.device.runtime.ipConflictWarning;
+            if (conflict == null || conflict.isEmpty) {
+              return const SizedBox.shrink();
+            }
+            final scheme = Theme.of(context).colorScheme;
+            return Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: Container(
+                key: const ValueKey('ip_conflict_warning'),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 8,
+                ),
+                decoration: BoxDecoration(
+                  color: scheme.errorContainer,
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Row(
+                  children: [
+                    Icon(
+                      Icons.warning_amber_rounded,
+                      size: 18,
+                      color: scheme.onErrorContainer,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        conflict,
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: scheme.onErrorContainer,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          },
+        ),
         SegmentedButton<bool>(
           segments: const [
             ButtonSegment(value: false, label: Text('Static')),
@@ -449,6 +502,7 @@ class _HostPromptViewState extends State<_HostPromptView> {
   void _submit(String line) {
     if (_session.isJobRunning) return;
     _session.executeLine(line);
+    widget.controller.markDirty();
     _input.clear();
     setState(() {});
   }
@@ -539,25 +593,82 @@ class _WebBrowserViewState extends State<_WebBrowserView> {
   final _urlCtrl = TextEditingController(text: 'http://');
   HttpResponseResult? _response;
   bool _loading = false;
+  HttpGetJob? _activeJob;
+  StreamSubscription<String>? _jobSub;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.controller.addListener(_onControllerChanged);
+  }
 
   @override
   void dispose() {
+    widget.controller.removeListener(_onControllerChanged);
+    _jobSub?.cancel();
     _urlCtrl.dispose();
     super.dispose();
+  }
+
+  void _onControllerChanged() {
+    final job = _activeJob;
+    if (!mounted || job == null) return;
+    if (job.isDone && (_loading || !identical(_response, job.response))) {
+      setState(() {
+        _loading = false;
+        _response = job.response;
+      });
+    }
   }
 
   void _go() {
     final url = _urlCtrl.text.trim();
     if (url.isEmpty) return;
-    setState(() => _loading = true);
-    final job = widget.controller.engine.startHttpGet(widget.device.id, url);
-    if (widget.controller.engine.mode == SimMode.realtime) {
-      widget.controller.engine.runUntil(() => job.isDone, maxMs: 6000);
-    }
+    _jobSub?.cancel();
+    _jobSub = null;
     setState(() {
-      _loading = !job.isDone;
-      _response = job.response;
+      _loading = true;
+      _response = null;
     });
+    try {
+      final job = widget.controller.engine.startHttpGet(widget.device.id, url);
+      _activeJob = job;
+      if (!job.isDone) {
+        _jobSub = job.lineStream.listen(
+          (_) {},
+          onDone: () {
+            if (!mounted || !identical(_activeJob, job)) return;
+            setState(() {
+              _loading = false;
+              _response = job.response;
+            });
+          },
+        );
+      }
+      if (widget.controller.engine.mode == SimMode.realtime && !job.isDone) {
+        widget.controller.engine.runUntil(() => job.isDone, maxMs: 10000);
+      }
+      if (job.isDone) {
+        _jobSub?.cancel();
+        _jobSub = null;
+      }
+      setState(() {
+        _loading = !job.isDone;
+        _response = job.response;
+      });
+    } on SimulationOverloadException {
+      _jobSub?.cancel();
+      _jobSub = null;
+      _activeJob = null;
+      setState(() {
+        _loading = false;
+        _response = const HttpResponseResult(
+          statusCode: 0,
+          body: '',
+          error: _kOverloadErrorMsg,
+        );
+      });
+    }
   }
 
   static String _stripHtml(String html) => html

@@ -406,4 +406,54 @@ void main() {
       );
     },
   );
+
+  testWidgets(
+    'quick_config_succeeds_even_when_console_line_password_is_enabled',
+    (tester) async {
+      final ctrl = WorkspaceController(startTicker: false);
+      final r0 = ctrl.addDeviceFromTemplate(
+        'cisco',
+        'cisco_1941',
+        const Offset(100, 100),
+      );
+      addTearDown(ctrl.dispose);
+
+      final session = ctrl.terminalFor(r0.id);
+      for (final cmd in [
+        'en',
+        'conf t',
+        'line con 0',
+        'password cisco',
+        'login',
+        'end',
+      ]) {
+        session.executeLine(cmd);
+      }
+      session.reset();
+      expect(session.isAwaitingPassword, isTrue);
+      expect(session.prompt, 'Password: ');
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(body: DeviceConfigSheet(controller: ctrl, device: r0)),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.enterText(
+        find.byKey(const ValueKey('config_hostname_field')),
+        'R-LOCKED',
+      );
+      await tester.tap(find.text('Apply Hostname'));
+      await tester.pumpAndSettle();
+      expect(r0.config.hostname, 'R-LOCKED');
+
+      // Also verify _dispatchExec works when terminal is locked at console Password:.
+      session.reset();
+      expect(session.isAwaitingPassword, isTrue);
+      await tester.tap(find.text('Save NVRAM'));
+      await tester.pumpAndSettle();
+      expect(r0.startupConfig?.hostname, 'R-LOCKED');
+    },
+  );
 }

@@ -67,8 +67,35 @@ void main() {
     expect(routeOut, allOf(contains('R'), contains('10.3.0.0/24'), contains('[120/2]')));
     expect(lab.host('pc1').runJob('ping 10.3.0.10').join('\n'), contains('Reply from 10.3.0.10'));
 
-    // Split horizon verification: r2 learned 10.1.0.0/24 from g0/0 so must NOT advertise it back to r1.
-    // Check that r1's route to 10.1.0.0/24 remains connected and r1 has no RIP route for 10.1.0.0/24.
+    // Split horizon verification: inspect R2's actual outbound RipPacket toward R1 on g0/0.
+    // R2 learns 10.1.0.0/24 on g0/0, so split horizon must omit 10.1.0.0/24 from all
+    // RIP updates sent out g0/0 while still advertising R3's 10.3.0.0/24 and 10.23.0.0/30.
+    final r2ToR1RipPackets = lab.engine.historyLog
+        .where(
+          (ev) =>
+              ev.protocol == ProtocolType.rip &&
+              ev.atDeviceId == 'r2' &&
+              ev.egressPortNames.contains('GigabitEthernet0/0') &&
+              ev.outboundFrame != null,
+        )
+        .map((ev) {
+          final ip = ev.outboundFrame!.payload as Ipv4Packet;
+          final udp = ip.payload as UdpDatagram;
+          return udp.payload as RipPacket;
+        })
+        .toList();
+    expect(r2ToR1RipPackets, isNotEmpty);
+    expect(
+      r2ToR1RipPackets.last.entries.map((e) => e.network.toString()),
+      allOf(contains('10.3.0.0'), contains('10.23.0.0')),
+    );
+    for (final pkt in r2ToR1RipPackets) {
+      expect(
+        pkt.entries.any((e) => e.network.toString() == '10.1.0.0'),
+        isFalse,
+        reason: 'R2 must not advertise 10.1.0.0/24 back out g0/0 toward R1',
+      );
+    }
     expect(
       lab.dev('r1').runtime.rip.learned.keys.any((k) => k.$1.toString() == '10.1.0.0'),
       isFalse,

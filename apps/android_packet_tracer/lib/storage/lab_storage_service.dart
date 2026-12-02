@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:path_provider/path_provider.dart';
@@ -12,6 +13,11 @@ import '../state/workspace_controller.dart';
 /// integrates Android file picking & sharing.
 class LabStorageService {
   LabStorageService(this.appDir);
+
+  static const int maxLabFileBytes = 10 * 1024 * 1024;
+  static const String unsupportedFileError =
+      'Unsupported or corrupted file (only .apt.json labs are supported).';
+  static const String fileTooLargeError = 'Lab file is too large (max 10 MB).';
 
   final Directory appDir;
 
@@ -97,12 +103,57 @@ class LabStorageService {
         title: doc.title,
         instructions: doc.instructions,
       );
+      var pduSeq = 1;
+      for (final scenario in doc.scenarios) {
+        for (final p in scenario.pdus) {
+          if (!controller.topology.devices.containsKey(p.srcId) ||
+              !controller.topology.devices.containsKey(p.dstId)) {
+            continue;
+          }
+          controller.engine.simplePdus.add(
+            SimplePduStatus(
+              id: 'restored_pdu_${pduSeq++}',
+              sourceDeviceId: p.srcId,
+              destDeviceId: p.dstId,
+              type: p.type,
+              status: PduDeliveryStatus.inProgress,
+              colorHex: p.colorHex,
+              createdAtMs: controller.engine.clockMs,
+            ),
+          );
+        }
+      }
+      if (controller.engine.simplePdus.isNotEmpty) {
+        controller.notifyListeners();
+      }
       return null;
     } on AptFormatException catch (e) {
       return e.message;
     } catch (e) {
       return 'Failed to open lab: $e';
     }
+  }
+
+  /// Validates payload size (<= 10 MB) and UTF-8 decoding before parsing `.apt.json`.
+  String? loadFromBytes(WorkspaceController controller, List<int> bytes) {
+    if (bytes.length > maxLabFileBytes) {
+      return fileTooLargeError;
+    }
+    final String raw;
+    try {
+      raw = utf8.decode(bytes);
+    } on FormatException {
+      return unsupportedFileError;
+    }
+    return loadFromJsonString(controller, raw);
+  }
+
+  static String _safeFileName(String title) {
+    final safeName = title
+        .trim()
+        .replaceAll(RegExp(r'[^a-zA-Z0-9_\-]+'), '_')
+        .replaceAll(RegExp(r'^_+|_+$'), '');
+    return '${safeName.isEmpty ? 'lab' : safeName}.apt.json';
   }
 
   Future<File> exportToFile(
@@ -112,16 +163,39 @@ class LabStorageService {
     if (!await appDir.exists()) {
       await appDir.create(recursive: true);
     }
-    final safeName = title
-        .trim()
-        .replaceAll(RegExp(r'[^a-zA-Z0-9_\-]+'), '_')
-        .replaceAll(RegExp(r'^_+|_+$'), '');
-    final fileName = '${safeName.isEmpty ? 'lab' : safeName}.apt.json';
+    final fileName = _safeFileName(title);
     final file = File('${appDir.path}${Platform.pathSeparator}$fileName');
     await file.writeAsString(encodeController(controller, title: title));
     controller.labTitle = title;
     controller.markClean();
     return file;
+  }
+
+  /// Saves the lab via platform SAF (`FilePicker.saveFile`) with graceful
+  /// fallback to [exportToFile] in private app storage when unavailable.
+  Future<String?> saveWithPicker(
+    WorkspaceController controller,
+    String title,
+  ) async {
+    final fileName = _safeFileName(title);
+    final bytes = Uint8List.fromList(
+      utf8.encode(encodeController(controller, title: title)),
+    );
+    try {
+      final uri = await FilePicker.saveFile(
+        dialogTitle: 'Save Lab (.apt.json)',
+        fileName: fileName,
+        bytes: bytes,
+        mimeType: 'application/json',
+      );
+      if (uri == null) return null;
+      controller.labTitle = title;
+      controller.markClean();
+      return uri.toString();
+    } catch (_) {
+      final file = await exportToFile(controller, title);
+      return file.path;
+    }
   }
 
   Future<void> shareLab(WorkspaceController controller, String title) async {
@@ -139,8 +213,12 @@ class LabStorageService {
   Future<String?> pickAndImportLab(WorkspaceController controller) async {
     final picked = await FilePicker.pickFiles(type: FileType.any);
     if (picked.isEmpty) return null;
-    final bytes = await picked.first.readAsBytes();
-    final raw = utf8.decode(bytes);
-    return loadFromJsonString(controller, raw);
+    final file = picked.first;
+    final knownLen = file.lengthSync() ?? await file.length();
+    if (knownLen != null && knownLen > maxLabFileBytes) {
+      return fileTooLargeError;
+    }
+    final bytes = await file.readAsBytes();
+    return loadFromBytes(controller, bytes);
   }
 }

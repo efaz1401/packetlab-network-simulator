@@ -226,7 +226,13 @@ class CiscoConfigCommands {
               help: 'Delimited banner text',
               handler: (_, args) {
                 var text = args['text']!.trim();
-                if (text.length >= 2 && text[0] == text[text.length - 1]) {
+                if (text.startsWith('^C')) {
+                  text = text.substring(2);
+                  if (text.endsWith('^C')) {
+                    text = text.substring(0, text.length - 2);
+                  }
+                } else if (text.length >= 2 &&
+                    text[0] == text[text.length - 1]) {
                   text = text.substring(1, text.length - 1);
                 }
                 d.device.config.bannerMotd = text;

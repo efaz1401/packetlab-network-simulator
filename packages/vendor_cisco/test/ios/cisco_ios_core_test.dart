@@ -134,4 +134,28 @@ void main() {
     expect(out, contains('.!!!!'));
     expect(out, contains('Success rate is 80 percent (4/5)'));
   });
+
+  test('banner_motd_round_trips_caret_c_delimiter_from_running_config', () {
+    final lab = CiscoLab()
+      ..add('cisco_1941', 'r0')
+      ..add('cisco_1941', 'r1');
+    lab.cli('r0').run([
+      'en',
+      'conf t',
+      'banner motd ^CHello Lab^C',
+      'end',
+    ]);
+    expect(lab.dev('r0').config.bannerMotd, 'Hello Lab');
+
+    final running = lab.cli('r0').run(['show running-config']).single;
+    expect(running, contains('banner motd ^CHello Lab^C'));
+
+    // Paste full show running-config output back into a fresh device.
+    lab.cli('r1').session.pasteLines('en\nconf t\n$running');
+    expect(lab.dev('r1').config.bannerMotd, 'Hello Lab');
+
+    // Single-char delimiters remain supported alongside ^C.
+    lab.cli('r1').run(['conf t', 'banner motd #Maintenance Window#', 'end']);
+    expect(lab.dev('r1').config.bannerMotd, 'Maintenance Window');
+  });
 }

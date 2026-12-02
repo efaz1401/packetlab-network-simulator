@@ -103,6 +103,14 @@ class CiscoIosDialect implements CliDialect {
   bool get isAwaitingPassword =>
       _telnetDialect?.isAwaitingPassword ?? (_authPrompt != _AuthPrompt.none);
 
+  /// True when the local console session is awaiting `line con 0` authentication.
+  bool get isAwaitingConsolePassword =>
+      _telnetDialect == null && _authPrompt == _AuthPrompt.consolePassword;
+
+  /// True when the local console session is awaiting `enable` password authentication.
+  bool get isAwaitingEnablePassword =>
+      _telnetDialect == null && _authPrompt == _AuthPrompt.enablePassword;
+
   @override
   String get bootBanner {
     final buf = StringBuffer();
@@ -371,13 +379,54 @@ class CiscoIosDialect implements CliDialect {
     if (trimmed.startsWith('!')) return ''; // Ignore IOS comment lines on paste.
 
     final tokens = CommandTree.tokenize(trimmed);
-    return _dispatch(
-      _currentTree,
-      trimmed,
-      tokens,
-      session,
-      promptLength: prompt.length,
+    return _dispatchWithFallback(trimmed, tokens, session);
+  }
+
+  bool get _isInConfigSubmode =>
+      mode != IosMode.userExec &&
+      mode != IosMode.privExec &&
+      mode != IosMode.globalConfig;
+
+  String _dispatchWithFallback(
+    String rawInput,
+    List<String> tokens,
+    TerminalSession session,
+  ) {
+    final promptLen = prompt.length;
+    final match = _currentTree.match(tokens);
+    if (match.status == MatchStatus.exact && match.handler != null) {
+      return _invokeMatch(match, rawInput, tokens, session);
+    }
+    // Like real Cisco IOS, a valid Global Config command entered from a
+    // submode (e.g. pasting `show running-config` output) exits to globalConfig.
+    if (_isInConfigSubmode && match.status == MatchStatus.invalid) {
+      final globalMatch = _globalConfigTree.match(tokens);
+      if (globalMatch.status == MatchStatus.exact &&
+          globalMatch.handler != null) {
+        mode = IosMode.globalConfig;
+        activeInterface = null;
+        activeInterfaceRange = const [];
+        activeVlanId = null;
+        activeDhcpPool = null;
+        return _invokeMatch(globalMatch, rawInput, tokens, session);
+      }
+    }
+    return match.errorMessage(rawInput, promptLength: promptLen);
+  }
+
+  String _invokeMatch(
+    CommandMatchResult match,
+    String rawInput,
+    List<String> tokens,
+    TerminalSession session,
+  ) {
+    final ctx = CommandContext(
+      rawInput: rawInput,
+      tokens: tokens,
+      userData: session,
     );
+    final res = match.handler!(ctx, match.args);
+    return res is String ? res : '';
   }
 
   String _dispatch(
@@ -391,13 +440,7 @@ class CiscoIosDialect implements CliDialect {
     if (match.status != MatchStatus.exact || match.handler == null) {
       return match.errorMessage(rawInput, promptLength: promptLength);
     }
-    final ctx = CommandContext(
-      rawInput: rawInput,
-      tokens: tokens,
-      userData: session,
-    );
-    final res = match.handler!(ctx, match.args);
-    return res is String ? res : '';
+    return _invokeMatch(match, rawInput, tokens, session);
   }
 
   @override
