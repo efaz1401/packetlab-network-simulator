@@ -117,6 +117,31 @@ class CiscoExecCommands {
             ),
           ],
         ),
+        CommandNode.keyword(
+          'startup-config',
+          help: 'Copy from startup configuration',
+          children: [
+            CommandNode.keyword(
+              'running-config',
+              help: 'Copy to current system configuration',
+              handler: (_, _) {
+                final startup = d.device.startupConfig;
+                if (startup == null) {
+                  return '% Non-volatile configuration memory invalid or not present';
+                }
+                d.device.config = startup.copy();
+                if (d.device.config.ospf == null) {
+                  OspfModule.clearForDevice(d.device);
+                }
+                if (d.device.config.rip == null) {
+                  RipModule.clearForDevice(d.device);
+                }
+                d.topology.recomputeLinkStates();
+                return 'Destination filename [running-config]?\n[OK]';
+              },
+            ),
+          ],
+        ),
       ],
     ),
     CommandNode.keyword(
@@ -234,8 +259,9 @@ class CiscoExecCommands {
     children: [
       CommandNode.arg(
         'target',
-        kind: ArgKind.ipv4,
-        help: 'Destination IPv4 address',
+        kind: ArgKind.word,
+        displayToken: '<ip|hostname>',
+        help: 'Destination IPv4 address or hostname',
         handler: (ctx, args) =>
             _startPing(d, ctx.userData! as TerminalSession, args['target']!, 5),
         children: [
@@ -269,8 +295,9 @@ class CiscoExecCommands {
     children: [
       CommandNode.arg(
         'target',
-        kind: ArgKind.ipv4,
-        help: 'Destination IPv4 address',
+        kind: ArgKind.word,
+        displayToken: '<ip|hostname>',
+        help: 'Destination IPv4 address or hostname',
         handler: (ctx, args) =>
             _startTraceroute(d, ctx.userData! as TerminalSession, args['target']!),
       ),
@@ -283,8 +310,9 @@ class CiscoExecCommands {
     children: [
       CommandNode.arg(
         'target',
-        kind: ArgKind.ipv4,
-        help: 'IPv4 address of remote host',
+        kind: ArgKind.word,
+        displayToken: '<ip|hostname>',
+        help: 'IPv4 address or hostname of remote host',
         handler: (ctx, args) =>
             _startTelnet(d, ctx.userData! as TerminalSession, args['target']!),
       ),
@@ -321,6 +349,32 @@ class CiscoExecCommands {
               help: 'Neighbor list',
               handler: (_, _) => showIpOspfNeighbor(d.device, d.engine.clockMs),
             ),
+            CommandNode.keyword(
+              'database',
+              help: 'Database summary',
+              handler: (_, _) => showIpOspfDatabase(d.device),
+            ),
+            CommandNode.keyword(
+              'interface',
+              help: 'Interface information',
+              handler: (_, _) => showIpOspfInterface(d.device, null),
+              children: [
+                CommandNode.rest(
+                  'ifSpec',
+                  help: 'Specific interface',
+                  handler: (_, args) {
+                    final resolved = CiscoInterfaceParser.resolve(
+                      d.device,
+                      args['ifSpec']!,
+                    );
+                    if (resolved == null) {
+                      return "% Invalid input detected at '^' marker.";
+                    }
+                    return showIpOspfInterface(d.device, resolved);
+                  },
+                ),
+              ],
+            ),
           ],
         ),
         CommandNode.keyword(
@@ -336,6 +390,19 @@ class CiscoExecCommands {
               'binding',
               help: 'DHCP address bindings',
               handler: (_, _) => showIpDhcpBinding(d.device),
+            ),
+            CommandNode.keyword(
+              'pool',
+              help: 'DHCP pool information',
+              handler: (_, _) => showIpDhcpPool(d.device),
+              children: [
+                CommandNode.arg(
+                  'poolName',
+                  help: 'Pool name',
+                  handler: (_, args) =>
+                      showIpDhcpPool(d.device, filter: args['poolName']),
+                ),
+              ],
             ),
           ],
         ),
@@ -379,6 +446,16 @@ class CiscoExecCommands {
           help: 'Show interface trunking information',
           handler: (_, _) => showInterfacesTrunk(d.device),
         ),
+        CommandNode.keyword(
+          'switchport',
+          help: 'Show interface switchport information',
+          handler: (_, _) => showInterfacesSwitchport(d.device),
+        ),
+        CommandNode.keyword(
+          'status',
+          help: 'Show interface line status',
+          handler: (_, _) => showInterfacesStatus(d.device),
+        ),
         CommandNode.rest(
           'ifSpec',
           help: 'Specific interface',
@@ -392,6 +469,33 @@ class CiscoExecCommands {
             }
             return showInterfaces(d.device, resolved);
           },
+        ),
+      ],
+    ),
+    CommandNode.keyword(
+      'port-security',
+      help: 'Show port security settings',
+      handler: (_, _) => showPortSecurity(d.device, null),
+      children: [
+        CommandNode.keyword(
+          'interface',
+          help: 'Show port security settings for a specific interface',
+          children: [
+            CommandNode.rest(
+              'ifSpec',
+              help: 'Interface name',
+              handler: (_, args) {
+                final resolved = CiscoInterfaceParser.resolve(
+                  d.device,
+                  args['ifSpec']!,
+                );
+                if (resolved == null) {
+                  return "% Invalid input detected at '^' marker.";
+                }
+                return showPortSecurity(d.device, resolved);
+              },
+            ),
+          ],
         ),
       ],
     ),
@@ -420,6 +524,14 @@ class CiscoExecCommands {
           'neighbors',
           help: 'CDP neighbor entries',
           handler: (_, _) => showCdpNeighbors(d.device, d.topology, d.engine.clockMs),
+          children: [
+            CommandNode.keyword(
+              'detail',
+              help: 'Show detailed CDP neighbor information',
+              handler: (_, _) =>
+                  showCdpNeighborsDetail(d.device, d.topology, d.engine.clockMs),
+            ),
+          ],
         ),
       ],
     ),
@@ -458,13 +570,28 @@ class CiscoExecCommands {
     ),
   ];
 
+  static Ipv4Address? _resolveHostTarget(DeviceNode device, String targetStr) {
+    final direct = Ipv4Address.tryParse(targetStr);
+    if (direct != null) return direct;
+    final exact = device.config.ipHosts[targetStr];
+    if (exact != null) return exact;
+    final lower = targetStr.toLowerCase();
+    for (final entry in device.config.ipHosts.entries) {
+      if (entry.key.toLowerCase() == lower) return entry.value;
+    }
+    return null;
+  }
+
   static String _startPing(
     CiscoIosDialect d,
     TerminalSession session,
     String targetStr,
     int count,
   ) {
-    final target = Ipv4Address.parse(targetStr);
+    final target = _resolveHostTarget(d.device, targetStr);
+    if (target == null) {
+      return '% Translating "$targetStr"\n% Unknown host or address, or protocol not running.';
+    }
     final pingJob = d.engine.startPing(
       d.device.id,
       target,
@@ -516,7 +643,10 @@ class CiscoExecCommands {
     TerminalSession session,
     String targetStr,
   ) {
-    final target = Ipv4Address.parse(targetStr);
+    final target = _resolveHostTarget(d.device, targetStr);
+    if (target == null) {
+      return '% Translating "$targetStr"\n% Unknown host or address, or protocol not running.';
+    }
     final traceJob = d.engine.startTraceroute(d.device.id, target);
     late final StreamSubscription<String> sub;
     final cliJob = CliJob(
@@ -543,7 +673,10 @@ class CiscoExecCommands {
     TerminalSession session,
     String targetStr,
   ) {
-    final targetIp = Ipv4Address.parse(targetStr);
+    final targetIp = _resolveHostTarget(d.device, targetStr);
+    if (targetIp == null) {
+      return '% Translating "$targetStr"\n% Unknown host or address, or protocol not running.';
+    }
     final probe = d.engine.startTelnetProbe(d.device.id, targetIp);
     late final StreamSubscription<String> sub;
     final cliJob = CliJob(
@@ -958,6 +1091,9 @@ class CiscoExecCommands {
     return b.toString().trimRight();
   }
 
+  static int _cdpHoldRemainingSec(CdpNeighbor n, int nowMs) =>
+      ((SimConstants.cdpHoldMs - (nowMs - n.lastSeenMs)) ~/ 1000).clamp(0, 180);
+
   static String showCdpNeighbors(
     DeviceNode device,
     Topology topology,
@@ -969,8 +1105,7 @@ class CiscoExecCommands {
     for (final n in device.runtime.cdpNeighbors) {
       final peer = topology.devices[n.deviceId];
       final hostName = peer?.config.hostname ?? n.deviceId;
-      final holdSec = ((SimConstants.cdpHoldMs - (nowMs - n.lastSeenMs)) ~/ 1000)
-          .clamp(0, 180);
+      final holdSec = _cdpHoldRemainingSec(n, nowMs);
       final cap = peer?.role == DeviceRole.router ? 'R' : 'S';
       b.writeln(
         '${hostName.padRight(17)}'
@@ -980,6 +1115,388 @@ class CiscoExecCommands {
         '${n.platform.padRight(12)}'
         '${CiscoInterfaceParser.abbreviate(n.remotePort)}',
       );
+    }
+    return b.toString().trimRight();
+  }
+
+  static String showCdpNeighborsDetail(
+    DeviceNode device,
+    Topology topology,
+    int nowMs,
+  ) {
+    if (device.runtime.cdpNeighbors.isEmpty) return '';
+    final b = StringBuffer();
+    for (final n in device.runtime.cdpNeighbors) {
+      final peer = topology.devices[n.deviceId];
+      final hostName = peer?.config.hostname ?? n.deviceId;
+      final holdSec = _cdpHoldRemainingSec(n, nowMs);
+      Ipv4Address? peerIp = peer?.config.interfaces[n.remotePort]?.ip;
+      if (peerIp == null && peer != null) {
+        for (final cfg in peer.config.interfaces.values) {
+          if (cfg.ip != null && cfg.adminUp) {
+            peerIp = cfg.ip;
+            break;
+          }
+        }
+      }
+      final cap = switch (peer?.role) {
+        DeviceRole.router => 'Router Source-Route-Bridge',
+        DeviceRole.l3Switch => 'Router Switch IGMP',
+        DeviceRole.l2Switch => 'Switch IGMP',
+        _ => 'Host',
+      };
+      b.writeln('-------------------------');
+      b.writeln('Device ID: $hostName');
+      b.writeln('Entry address(es):');
+      if (peerIp != null) {
+        b.writeln('  IP address: $peerIp');
+      }
+      b.writeln('Platform: cisco ${n.platform},  Capabilities: $cap');
+      b.writeln(
+        'Interface: ${n.localPort},  Port ID (outgoing port): ${n.remotePort}',
+      );
+      b.writeln('Holdtime : $holdSec sec');
+      b.writeln();
+      b.writeln('Version :');
+      b.writeln('Android Packet Tracer Beta — Simulated IOS Engine, Version 15.1');
+    }
+    return b.toString().trimRight();
+  }
+
+  static String showInterfacesSwitchport(DeviceNode device) {
+    if (device.role != DeviceRole.l2Switch &&
+        device.role != DeviceRole.l3Switch) {
+      return '';
+    }
+    final b = StringBuffer();
+    for (final p in device.ports) {
+      if (p.media != PortMedia.copper) continue;
+      final cfg = device.config.interfaces[p.name];
+      if (cfg == null) continue;
+      final st = device.runtime.portState(p.name);
+      final abbr = CiscoInterfaceParser.abbreviate(p.name);
+      if (b.isNotEmpty) b.writeln();
+      b.writeln('Name: $abbr');
+      if (cfg.isRoutedPort) {
+        b.writeln('Switchport: Disabled');
+        continue;
+      }
+      final adminMode = switch (cfg.mode) {
+        SwitchportMode.access => 'static access',
+        SwitchportMode.trunk => 'trunk',
+        SwitchportMode.dynamicAuto => 'dynamic auto',
+        SwitchportMode.dynamicDesirable => 'dynamic desirable',
+      };
+      final operMode = !st.lineProtocolUp
+          ? 'down'
+          : (st.switchMode == OperationalSwitchMode.trunk
+              ? 'trunk'
+              : 'static access');
+      final neg = (cfg.nonegotiate ||
+              cfg.mode == SwitchportMode.access ||
+              cfg.mode == SwitchportMode.trunk)
+          ? 'Off'
+          : 'On';
+      final accessVlanName = device.config.vlans[cfg.accessVlan] ?? 'inactive';
+      final nativeVlanName = device.config.vlans[cfg.nativeVlan] ?? 'inactive';
+      final allowed = cfg.trunkAllowed == null
+          ? 'ALL'
+          : (cfg.trunkAllowed!.toList()..sort()).join(',');
+      b.writeln('Switchport: Enabled');
+      b.writeln('Administrative Mode: $adminMode');
+      b.writeln('Operational Mode: $operMode');
+      b.writeln('Administrative Trunking Encapsulation: dot1q');
+      b.writeln('Negotiation of Trunking: $neg');
+      b.writeln('Access Mode VLAN: ${cfg.accessVlan} ($accessVlanName)');
+      b.writeln('Trunking Native Mode VLAN: ${cfg.nativeVlan} ($nativeVlanName)');
+      b.writeln('Trunking VLANs Enabled: $allowed');
+    }
+    return b.toString().trimRight();
+  }
+
+  static String showInterfacesStatus(DeviceNode device) {
+    final b = StringBuffer();
+    b.writeln('Port      Name               Status       Vlan       Duplex  Speed Type');
+    for (final p in device.ports) {
+      if (p.media == PortMedia.console) continue;
+      final cfg = device.config.interfaces[p.name];
+      if (cfg == null) continue;
+      final st = device.runtime.portState(p.name);
+      final abbr = CiscoInterfaceParser.abbreviate(p.name);
+      final rawDesc = cfg.description ?? '';
+      final desc = rawDesc.length > 18 ? rawDesc.substring(0, 18) : rawDesc;
+      final status = st.errDisabled
+          ? 'err-disabled'
+          : (!cfg.adminUp
+              ? 'disabled'
+              : (st.carrierUp && st.lineProtocolUp ? 'connected' : 'notconnect'));
+      final vlanCol = (cfg.isRoutedPort || device.role == DeviceRole.router)
+          ? 'routed'
+          : (st.switchMode == OperationalSwitchMode.trunk ||
+                  cfg.mode == SwitchportMode.trunk
+              ? 'trunk'
+              : '${cfg.accessVlan}');
+      final duplex = st.lineProtocolUp ? 'a-full' : 'auto';
+      final speed = !st.lineProtocolUp
+          ? 'auto'
+          : (p.bandwidthBps >= 1000000000 ? 'a-1000' : 'a-100');
+      final type = p.media == PortMedia.serial
+          ? 'Serial'
+          : (p.bandwidthBps >= 1000000000
+              ? '10/100/1000BaseTX'
+              : '10/100BaseTX');
+      b.writeln(
+        '${abbr.padRight(10)}'
+        '${desc.padRight(19)}'
+        '${status.padRight(13)}'
+        '${vlanCol.padRight(11)}'
+        '${duplex.padRight(8)}'
+        '${speed.padRight(6)}'
+        '$type',
+      );
+    }
+    return b.toString().trimRight();
+  }
+
+  static int _secureMacCount(PortSecurityConfig psec, OperationalPortState st) {
+    final unique = <MacAddress>{
+      for (final m in psec.allowedMacs)
+        if (MacAddress.tryParse(m) case final parsed?) parsed,
+      ...st.secureLearnedMacs,
+    };
+    return unique.length;
+  }
+
+  static String showPortSecurity(DeviceNode device, String? onlyIf) {
+    if (onlyIf != null) {
+      final cfg = device.config.interfaces[onlyIf];
+      final st = device.runtime.portState(onlyIf);
+      final ps = cfg?.portSecurity ?? PortSecurityConfig();
+      final statusStr = !ps.enabled
+          ? 'Disabled'
+          : (st.errDisabled
+              ? 'Secure-shutdown'
+              : (st.lineProtocolUp ? 'Secure-up' : 'Secure-down'));
+      final actionStr =
+          '${ps.violation.name[0].toUpperCase()}${ps.violation.name.substring(1)}';
+      final totalCount = _secureMacCount(ps, st);
+      final stickyCount = ps.sticky ? ps.allowedMacs.length : 0;
+      final configuredCount = ps.sticky ? 0 : ps.allowedMacs.length;
+      final lastMac = st.lastViolationMac != null
+          ? '${st.lastViolationMac!.toCiscoString()}:${cfg?.accessVlan ?? 1}'
+          : '0000.0000.0000:0';
+      final b = StringBuffer();
+      b.writeln('Port Security              : ${ps.enabled ? 'Enabled' : 'Disabled'}');
+      b.writeln('Port Status                : $statusStr');
+      b.writeln('Violation Mode             : $actionStr');
+      b.writeln('Aging Time                 : 0 mins');
+      b.writeln('Aging Type                 : Absolute');
+      b.writeln('SecureStatic Address Aging : Disabled');
+      b.writeln('Maximum MAC Addresses      : ${ps.maxMacAddresses}');
+      b.writeln('Total MAC Addresses        : $totalCount');
+      b.writeln('Configured MAC Addresses   : $configuredCount');
+      b.writeln('Sticky MAC Addresses       : $stickyCount');
+      b.writeln('Last Source Address:Vlan   : $lastMac');
+      b.writeln('Security Violation Count   : ${st.securityViolations}');
+      return b.toString().trimRight();
+    }
+
+    final b = StringBuffer();
+    b.writeln('Secure Port  MaxSecureAddr  CurrentAddr  SecurityViolation  Security Action');
+    b.writeln('                (Count)       (Count)          (Count)');
+    b.writeln('---------------------------------------------------------------------------');
+    var totalExcess = 0;
+    for (final p in device.ports) {
+      if (p.media != PortMedia.copper) continue;
+      final cfg = device.config.interfaces[p.name];
+      final ps = cfg?.portSecurity;
+      if (cfg == null || ps == null || !ps.enabled) continue;
+      final st = device.runtime.portState(p.name);
+      final current = _secureMacCount(ps, st);
+      if (current > 1) totalExcess += current - 1;
+      final actionStr =
+          '${ps.violation.name[0].toUpperCase()}${ps.violation.name.substring(1)}';
+      b.writeln(
+        '${CiscoInterfaceParser.abbreviate(p.name).padRight(13)}'
+        '${ps.maxMacAddresses.toString().padLeft(13)}  '
+        '${current.toString().padLeft(11)}  '
+        '${st.securityViolations.toString().padLeft(17)}  '
+        '${actionStr.padLeft(15)}',
+      );
+    }
+    b.writeln('---------------------------------------------------------------------------');
+    b.writeln('Total Addresses in System (excluding one mac per port)     : $totalExcess');
+    b.writeln('Max Addresses limit in System (excluding one mac per port) : 8192');
+    return b.toString().trimRight();
+  }
+
+  static String showIpOspfDatabase(DeviceNode device) {
+    final ospf = device.config.ospf;
+    if (ospf == null) return '';
+    final selfRid =
+        device.runtime.ospf.electedRouterId ?? OspfModule.electRouterId(device);
+    final lsas = device.runtime.ospf.lsdb.values.toList()
+      ..sort((a, b) => a.routerId.compareTo(b.routerId));
+
+    final b = StringBuffer();
+    b.writeln(
+      '            OSPF Router with ID (${selfRid ?? Ipv4Address.zero}) (Process ID ${ospf.processId})',
+    );
+    b.writeln();
+    b.writeln('                Router Link States (Area 0)');
+    b.writeln();
+    b.writeln('Link ID         ADV Router      Age         Seq#       Checksum Link count');
+    for (final lsa in lsas) {
+      final seqHex = '0x${(0x80000000 + lsa.seq).toRadixString(16).padLeft(8, '0')}';
+      b.writeln(
+        '${lsa.routerId.toString().padRight(16)}'
+        '${lsa.routerId.toString().padRight(16)}'
+        '${'10'.padRight(12)}'
+        '${seqHex.padRight(11)}'
+        '${'0x0000'.padRight(9)}'
+        '${lsa.links.length}',
+      );
+    }
+    return b.toString().trimRight();
+  }
+
+  static String showIpOspfInterface(DeviceNode device, String? onlyIf) {
+    final ospf = device.config.ospf;
+    if (ospf == null) return '';
+    final rid =
+        device.runtime.ospf.electedRouterId ?? OspfModule.electRouterId(device);
+    final names = onlyIf != null ? [onlyIf] : _orderedInterfaceNames(device);
+    final b = StringBuffer();
+
+    for (final name in names) {
+      final cfg = device.config.interfaces[name];
+      if (cfg == null || cfg.ip == null || cfg.mask == null) continue;
+      if (device.role == DeviceRole.l3Switch &&
+          !cfg.isSvi &&
+          !cfg.isLoopback &&
+          !cfg.isRoutedPort) {
+        continue;
+      }
+      OspfNetworkStatement? matched;
+      for (final stmt in ospf.networks) {
+        if (SubnetMask.matchesWildcard(stmt.network, stmt.wildcard, cfg.ip!)) {
+          matched = stmt;
+          break;
+        }
+      }
+      if (matched == null) continue;
+
+      final st = device.runtime.portState(name);
+      final status = !cfg.adminUp
+          ? 'administratively down'
+          : (st.carrierUp ? 'up' : 'down');
+      final proto = st.lineProtocolUp ? 'up' : 'down';
+      final cost = OspfModule.interfaceCost(device, name);
+      final prio = cfg.ospfPriority ?? 1;
+      final netType = cfg.isLoopback ? 'LOOPBACK' : 'POINT_TO_POINT';
+      final stateStr = !st.lineProtocolUp ? 'DOWN' : netType;
+      final nbrCount = device.runtime.ospf.neighbors.values
+          .where((n) => n.interfaceName == name)
+          .length;
+
+      if (b.isNotEmpty) b.writeln();
+      b.writeln('$name is $status, line protocol is $proto');
+      b.writeln(
+        '  Internet Address ${cfg.ip}/${cfg.mask!.prefixLength}, Area ${matched.area}, Attached via Network Statement',
+      );
+      b.writeln(
+        '  Process ID ${ospf.processId}, Router ID ${rid ?? Ipv4Address.zero}, Network Type $netType, Cost: $cost',
+      );
+      b.writeln('  Transmit Delay is 1 sec, State $stateStr, Priority $prio');
+      b.writeln(
+        '  Timer intervals configured, Hello ${SimConstants.ospfHelloMs ~/ 1000}, Dead ${SimConstants.ospfDeadMs ~/ 1000}, Wait ${SimConstants.ospfDeadMs ~/ 1000}, Retransmit 5',
+      );
+      if (ospf.passiveInterfaces.contains(name)) {
+        b.writeln('    No Hellos (Passive interface)');
+      }
+      b.writeln(
+        '  Neighbor Count is $nbrCount, Adjacent neighbor count is $nbrCount',
+      );
+    }
+    return b.toString().trimRight();
+  }
+
+  static int _excludedHostCount(DeviceNode device, int netRaw, int bcastRaw) {
+    final first = netRaw + 1;
+    final last = bcastRaw - 1;
+    if (last < first) return 0;
+    final spans = <(int, int)>[];
+    for (final r in device.config.dhcpExcluded) {
+      final lo = r.$1.raw > first ? r.$1.raw : first;
+      final hi = r.$2.raw < last ? r.$2.raw : last;
+      if (hi >= lo) spans.add((lo, hi));
+    }
+    if (spans.isEmpty) return 0;
+    spans.sort((a, b) => a.$1.compareTo(b.$1));
+    var total = 0;
+    var curLo = spans.first.$1;
+    var curHi = spans.first.$2;
+    for (var i = 1; i < spans.length; i++) {
+      final (lo, hi) = spans[i];
+      if (lo <= curHi + 1) {
+        if (hi > curHi) curHi = hi;
+      } else {
+        total += curHi - curLo + 1;
+        curLo = lo;
+        curHi = hi;
+      }
+    }
+    total += curHi - curLo + 1;
+    return total;
+  }
+
+  static String showIpDhcpPool(DeviceNode device, {String? filter}) {
+    final pools = [
+      for (final p in device.config.dhcpPools)
+        if (filter == null || p.name == filter) p,
+    ];
+    if (pools.isEmpty) return '';
+    final b = StringBuffer();
+    for (var i = 0; i < pools.length; i++) {
+      final pool = pools[i];
+      if (i > 0) b.writeln();
+      b.writeln('Pool ${pool.name} :');
+      b.writeln(' Utilization mark (high/low)    : 100 / 0');
+      b.writeln(' Subnet size (first/next)       : 0 / 0');
+      if (pool.network != null && pool.mask != null) {
+        final netRaw = pool.mask!.networkOf(pool.network!).raw;
+        final bcastRaw = pool.mask!.broadcastOf(pool.network!).raw;
+        final totalHosts = (bcastRaw - netRaw - 1) > 0 ? (bcastRaw - netRaw - 1) : 0;
+        final leased = device.runtime.dhcpBindings.values
+            .where((bind) => pool.mask!.contains(pool.network!, bind.ip))
+            .length;
+        final excluded = _excludedHostCount(device, netRaw, bcastRaw);
+        final firstIp = Ipv4Address(netRaw + 1);
+        final lastIp = bcastRaw - 1 >= netRaw + 1 ? Ipv4Address(bcastRaw - 1) : firstIp;
+        b.writeln(' Total addresses                : $totalHosts');
+        b.writeln(' Leased addresses               : $leased');
+        b.writeln(' Excluded addresses             : $excluded');
+        b.writeln(' Pending event                  : none');
+        b.writeln(' 1 subnet is currently in the pool :');
+        b.writeln(
+          ' Current index        IP address range                    Leased/Excluded/Total',
+        );
+        b.writeln(
+          ' ${firstIp.toString().padRight(21)}'
+          '${'$firstIp - $lastIp'.padRight(34)}'
+          '${leased.toString().padRight(5)}/ ${excluded.toString().padRight(8)}/ $totalHosts',
+        );
+      } else {
+        b.writeln(' Total addresses                : 0');
+        b.writeln(' Leased addresses               : 0');
+        b.writeln(' Excluded addresses             : 0');
+      }
+      if (pool.defaultRouter != null) {
+        b.writeln(' Default router                 : ${pool.defaultRouter}');
+      }
+      if (pool.dnsServer != null) {
+        b.writeln(' DNS server                     : ${pool.dnsServer}');
+      }
     }
     return b.toString().trimRight();
   }

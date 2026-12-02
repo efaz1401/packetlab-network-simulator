@@ -23,6 +23,22 @@ enum IosMode {
 
 enum _AuthPrompt { none, enablePassword, consolePassword, vtyPassword }
 
+enum _OutputPipeKind { include, exclude, section, begin }
+
+final class _ParsedOutputPipe {
+  const _ParsedOutputPipe({
+    this.kind,
+    this.pattern = '',
+    this.error,
+    this.isIncomplete = false,
+  });
+
+  final _OutputPipeKind? kind;
+  final String pattern;
+  final String? error;
+  final bool isIncomplete;
+}
+
 /// Interactive Cisco IOS CLI dialect implementing User/Privileged EXEC,
 /// Global/Interface/Line/VLAN/DHCP config modes, password auth, `do`, `Tab`, `?`, and `^`.
 class CiscoIosDialect implements CliDialect {
@@ -348,9 +364,7 @@ class CiscoIosDialect implements CliDialect {
   }
 
   String executeDo(String rawExec, TerminalSession session) {
-    final tokens = CommandTree.tokenize(rawExec);
-    if (tokens.isEmpty) return '% Incomplete command.';
-    return _dispatch(_privExecTree, rawExec, tokens, session, promptLength: 0);
+    return _executeExecLine(_privExecTree, rawExec, session, promptLength: 0);
   }
 
   @override
@@ -432,6 +446,14 @@ class CiscoIosDialect implements CliDialect {
     TerminalSession session,
   ) {
     final promptLen = prompt.length;
+    if (mode == IosMode.userExec || mode == IosMode.privExec) {
+      return _executeExecLine(
+        _currentTree,
+        rawInput,
+        session,
+        promptLength: promptLen,
+      );
+    }
     final match = _currentTree.match(tokens);
     if (match.status == MatchStatus.exact && match.handler != null) {
       return _invokeMatch(match, rawInput, tokens, session);
@@ -452,6 +474,127 @@ class CiscoIosDialect implements CliDialect {
       }
     }
     return match.errorMessage(rawInput, promptLength: promptLen);
+  }
+
+  String _executeExecLine(
+    CommandTree tree,
+    String rawInput,
+    TerminalSession session, {
+    required int promptLength,
+  }) {
+    final trimmed = rawInput.trim();
+    if (trimmed.isEmpty) return '% Incomplete command.';
+    final pipeIdx = trimmed.indexOf('|');
+    if (pipeIdx < 0) {
+      final tokens = CommandTree.tokenize(trimmed);
+      return _dispatch(tree, trimmed, tokens, session, promptLength: promptLength);
+    }
+
+    final lhs = trimmed.substring(0, pipeIdx).trim();
+    final pipeSpec = trimmed.substring(pipeIdx + 1).trim();
+    final lhsTokens = CommandTree.tokenize(lhs);
+    if (lhsTokens.isEmpty || !'show'.startsWith(lhsTokens.first.toLowerCase())) {
+      final tokens = CommandTree.tokenize(trimmed);
+      return _dispatch(tree, trimmed, tokens, session, promptLength: promptLength);
+    }
+
+    final match = tree.match(lhsTokens);
+    if (match.status != MatchStatus.exact || match.handler == null) {
+      return match.errorMessage(lhs, promptLength: promptLength);
+    }
+
+    final parsed = _parseOutputPipe(pipeSpec);
+    if (parsed.error != null) {
+      if (parsed.isIncomplete) return '% Incomplete command.';
+      final pipeStart = trimmed.indexOf(pipeSpec, pipeIdx + 1);
+      final spaces = promptLength + (pipeStart >= 0 ? pipeStart : pipeIdx + 1);
+      return "${' ' * spaces}^\n% Invalid input detected at '^' marker.";
+    }
+
+    final output = _invokeMatch(match, lhs, lhsTokens, session);
+    return _applyOutputPipe(output, pipeSpec);
+  }
+
+  static _ParsedOutputPipe _parseOutputPipe(String pipeSpec) {
+    final trimmed = pipeSpec.trimLeft();
+    if (trimmed.isEmpty) {
+      return const _ParsedOutputPipe(error: 'incomplete', isIncomplete: true);
+    }
+    final m = RegExp(r'^(\S+)(?:\s+(.*))?$').firstMatch(trimmed);
+    if (m == null) {
+      return const _ParsedOutputPipe(error: 'invalid');
+    }
+    final verb = m.group(1)!.toLowerCase();
+    final pattern = (m.group(2) ?? '').trim();
+
+    final _OutputPipeKind kind;
+    if ('include'.startsWith(verb)) {
+      kind = _OutputPipeKind.include;
+    } else if ('exclude'.startsWith(verb)) {
+      kind = _OutputPipeKind.exclude;
+    } else if ('section'.startsWith(verb)) {
+      kind = _OutputPipeKind.section;
+    } else if ('begin'.startsWith(verb)) {
+      kind = _OutputPipeKind.begin;
+    } else {
+      return const _ParsedOutputPipe(error: 'invalid');
+    }
+
+    if (pattern.isEmpty) {
+      return const _ParsedOutputPipe(error: 'incomplete', isIncomplete: true);
+    }
+    return _ParsedOutputPipe(kind: kind, pattern: pattern);
+  }
+
+  static bool Function(String) _compilePipeMatcher(String pattern) {
+    try {
+      final re = RegExp(pattern, caseSensitive: false);
+      return re.hasMatch;
+    } on FormatException {
+      final lower = pattern.toLowerCase();
+      return (line) => line.toLowerCase().contains(lower);
+    }
+  }
+
+  String _applyOutputPipe(String output, String pipeSpec) {
+    if (output.isEmpty) return '';
+    final parsed = _parseOutputPipe(pipeSpec);
+    final kind = parsed.kind;
+    if (kind == null) return output;
+
+    final matches = _compilePipeMatcher(parsed.pattern);
+    final lines = output.split('\n');
+    switch (kind) {
+      case _OutputPipeKind.include:
+        return lines.where(matches).join('\n');
+      case _OutputPipeKind.exclude:
+        return lines.where((l) => !matches(l)).join('\n');
+      case _OutputPipeKind.begin:
+        final start = lines.indexWhere(matches);
+        return start < 0 ? '' : lines.sublist(start).join('\n');
+      case _OutputPipeKind.section:
+        final out = <String>[];
+        var i = 0;
+        while (i < lines.length) {
+          final line = lines[i];
+          if (line.startsWith(' ') || line.startsWith('\t')) {
+            if (matches(line)) out.add(line);
+            i++;
+            continue;
+          }
+          var end = i + 1;
+          while (end < lines.length &&
+              (lines[end].startsWith(' ') || lines[end].startsWith('\t'))) {
+            end++;
+          }
+          final block = lines.sublist(i, end);
+          if (block.any(matches)) {
+            out.addAll(block);
+          }
+          i = end;
+        }
+        return out.join('\n');
+    }
   }
 
   String _invokeMatch(

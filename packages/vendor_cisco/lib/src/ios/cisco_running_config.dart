@@ -54,6 +54,12 @@ class CiscoRunningConfigRenderer {
     if (!cfg.domainLookup) {
       b.writeln('no ip domain-lookup');
     }
+    if (cfg.ipHosts.isNotEmpty) {
+      final hostNames = cfg.ipHosts.keys.toList()..sort();
+      for (final name in hostNames) {
+        b.writeln('ip host $name ${cfg.ipHosts[name]}');
+      }
+    }
     if (cfg.ipRouting && device.role == DeviceRole.l3Switch) {
       b.writeln('ip routing');
     }
@@ -148,6 +154,28 @@ class CiscoRunningConfigRenderer {
             if (iface.portFast) {
               b.writeln(' spanning-tree portfast');
             }
+            final ps = iface.portSecurity;
+            if (ps != null) {
+              if (ps.enabled) {
+                b.writeln(' switchport port-security');
+              }
+              if (ps.maxMacAddresses != 1) {
+                b.writeln(' switchport port-security maximum ${ps.maxMacAddresses}');
+              }
+              if (ps.violation != PortSecurityViolation.shutdown) {
+                b.writeln(' switchport port-security violation ${ps.violation.name}');
+              }
+              if (ps.sticky) {
+                b.writeln(' switchport port-security mac-address sticky');
+              }
+              for (final mac in ps.allowedMacs.toList()..sort()) {
+                if (ps.sticky) {
+                  b.writeln(' switchport port-security mac-address sticky $mac');
+                } else {
+                  b.writeln(' switchport port-security mac-address $mac');
+                }
+              }
+            }
           }
         }
       }
@@ -164,6 +192,12 @@ class CiscoRunningConfigRenderer {
 
       if (iface.helperAddress != null) {
         b.writeln(' ip helper-address ${iface.helperAddress}');
+      }
+      if (iface.ospfCost != null) {
+        b.writeln(' ip ospf cost ${iface.ospfCost}');
+      }
+      if (iface.ospfPriority != null) {
+        b.writeln(' ip ospf priority ${iface.ospfPriority}');
       }
       if (iface.natRole == NatRole.inside) {
         b.writeln(' ip nat inside');

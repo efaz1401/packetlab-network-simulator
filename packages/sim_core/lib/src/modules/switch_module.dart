@@ -5,6 +5,7 @@ import '../model/device_config.dart';
 import '../model/device_node.dart';
 import '../model/device_runtime.dart';
 import '../model/enums.dart';
+import '../net/network_types.dart';
 import '../pdu/link_frame.dart';
 import 'protocol_module.dart';
 
@@ -100,6 +101,85 @@ final class SwitchModule implements ProtocolModule {
     if (!sw.config.vlans.containsKey(vlanId)) {
       _drop(engine, sw, peerId, ingressPort, frame, inLayers, 'VLAN $vlanId is not configured on ${sw.config.hostname}');
       return;
+    }
+
+    // Port Security check before CAM learning/forwarding.
+    if (portSt.errDisabled) {
+      return;
+    }
+    final psec = portCfg?.portSecurity;
+    if (psec != null &&
+        psec.enabled &&
+        !frame.srcMac.isMulticast &&
+        !frame.srcMac.isZero) {
+      final srcCisco = frame.srcMac.toCiscoString();
+      final inAllowed = psec.allowedMacs.any(
+        (m) => MacAddress.tryParse(m) == frame.srcMac,
+      );
+      final inLearned = portSt.secureLearnedMacs.contains(frame.srcMac);
+      if (!inAllowed && !inLearned) {
+        final uniqueMacs = <MacAddress>{
+          for (final m in psec.allowedMacs)
+            if (MacAddress.tryParse(m) case final parsed?) parsed,
+          ...portSt.secureLearnedMacs,
+        };
+        if (uniqueMacs.length < psec.maxMacAddresses) {
+          if (psec.sticky) {
+            psec.allowedMacs.add(srcCisco);
+          } else {
+            portSt.secureLearnedMacs.add(frame.srcMac);
+          }
+        } else {
+          portSt.lastViolationMac = frame.srcMac;
+          switch (psec.violation) {
+            case PortSecurityViolation.protect:
+              _drop(
+                engine,
+                sw,
+                peerId,
+                ingressPort,
+                frame,
+                inLayers,
+                'Port security violation (protect) from $srcCisco on $ingressPort',
+              );
+              return;
+            case PortSecurityViolation.restrict:
+              portSt.securityViolations++;
+              engine.emitSyslog(
+                sw.id,
+                '%PORT_SECURITY-2-PSECURE_VIOLATION: Security violation occurred, caused by MAC address $srcCisco on port $ingressPort.',
+              );
+              _drop(
+                engine,
+                sw,
+                peerId,
+                ingressPort,
+                frame,
+                inLayers,
+                'Port security violation (restrict) from $srcCisco on $ingressPort',
+              );
+              return;
+            case PortSecurityViolation.shutdown:
+              portSt.securityViolations++;
+              portSt.errDisabled = true;
+              engine.topology.recomputeLinkStates();
+              engine.emitSyslog(
+                sw.id,
+                '%PM-4-ERR_DISABLE: psecure-violation error detected on $ingressPort, putting $ingressPort in err-disable state',
+              );
+              _drop(
+                engine,
+                sw,
+                peerId,
+                ingressPort,
+                frame,
+                inLayers,
+                'Port security violation (shutdown) from $srcCisco on $ingressPort',
+              );
+              return;
+          }
+        }
+      }
     }
 
     // Learn source MAC into per-VLAN CAM table and schedule exact 300s aging.

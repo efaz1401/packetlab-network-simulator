@@ -180,4 +180,60 @@ void main() {
     expect(decoded.ospf!.networks.single.area, 0);
     expect(decoded.ospf!.passiveInterfaces, {'GigabitEthernet0/1'});
   });
+
+  test('DeviceConfig JSON round-trips portSecurity, ospfCost, ospfPriority, ipHosts and loads legacy JSON', () {
+    final cfg = DeviceConfig(
+      hostname: 'SW-SEC',
+      ipHosts: {'srv1': Ipv4Address.parse('10.0.0.50')},
+      interfaces: {
+        'FastEthernet0/1': InterfaceConfig(
+          name: 'FastEthernet0/1',
+          adminUp: true,
+          mode: SwitchportMode.access,
+          portSecurity: PortSecurityConfig(
+            enabled: true,
+            maxMacAddresses: 2,
+            sticky: true,
+            violation: PortSecurityViolation.restrict,
+            allowedMacs: {'0200.0000.0001'},
+          ),
+        ),
+        'GigabitEthernet0/0': InterfaceConfig(
+          name: 'GigabitEthernet0/0',
+          adminUp: true,
+          ospfCost: 50,
+          ospfPriority: 10,
+        ),
+      },
+    );
+    final decoded = DeviceConfig.fromJson(cfg.toJson());
+    final ps = decoded.interfaces['FastEthernet0/1']!.portSecurity!;
+    expect(ps.enabled, isTrue);
+    expect(ps.maxMacAddresses, 2);
+    expect(ps.sticky, isTrue);
+    expect(ps.violation, PortSecurityViolation.restrict);
+    expect(ps.allowedMacs, {'0200.0000.0001'});
+    expect(decoded.interfaces['GigabitEthernet0/0']!.ospfCost, 50);
+    expect(decoded.interfaces['GigabitEthernet0/0']!.ospfPriority, 10);
+    expect(decoded.ipHosts['srv1'].toString(), '10.0.0.50');
+
+    final cloned = cfg.copy();
+    cloned.ipHosts['srv2'] = Ipv4Address.parse('10.0.0.51');
+    cloned.interfaces['FastEthernet0/1']!.portSecurity!.allowedMacs.add('0200.0000.0002');
+    expect(cfg.ipHosts.containsKey('srv2'), isFalse);
+    expect(cfg.interfaces['FastEthernet0/1']!.portSecurity!.allowedMacs.length, 1);
+
+    // Legacy v1.0.0-beta JSON lacking new fields deserializes cleanly with defaults.
+    final legacyJson = <String, Object?>{
+      'hostname': 'LEGACY',
+      'interfaces': {
+        'FastEthernet0/1': {'name': 'FastEthernet0/1', 'adminUp': true},
+      },
+    };
+    final legacy = DeviceConfig.fromJson(legacyJson);
+    expect(legacy.ipHosts, isEmpty);
+    expect(legacy.interfaces['FastEthernet0/1']!.portSecurity, isNull);
+    expect(legacy.interfaces['FastEthernet0/1']!.ospfCost, isNull);
+    expect(legacy.interfaces['FastEthernet0/1']!.ospfPriority, isNull);
+  });
 }

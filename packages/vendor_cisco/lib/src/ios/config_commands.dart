@@ -386,6 +386,32 @@ class CiscoConfigCommands {
           ],
         ),
         _natSourceNode(d, remove: false),
+        CommandNode.keyword(
+          'host',
+          help: 'Add an entry to the ip hostname table',
+          children: [
+            CommandNode.arg(
+              'hostName',
+              help: 'Name of host',
+              children: [
+                CommandNode.arg(
+                  'hostIp',
+                  kind: ArgKind.ipv4,
+                  help: 'Host IP address',
+                  handler: (_, args) {
+                    final name = args['hostName']!;
+                    final ip = Ipv4Address.parse(args['hostIp']!);
+                    d.device.config.ipHosts.removeWhere(
+                      (k, _) => k.toLowerCase() == name.toLowerCase(),
+                    );
+                    d.device.config.ipHosts[name] = ip;
+                    return '';
+                  },
+                ),
+              ],
+            ),
+          ],
+        ),
       ],
     ),
     CommandNode.keyword(
@@ -771,6 +797,23 @@ class CiscoConfigCommands {
               ],
             ),
             _natSourceNode(d, remove: true),
+            CommandNode.keyword(
+              'host',
+              help: 'Remove an entry from the ip hostname table',
+              children: [
+                CommandNode.arg(
+                  'hostName',
+                  help: 'Name of host',
+                  handler: (_, args) {
+                    final name = args['hostName']!;
+                    d.device.config.ipHosts.removeWhere(
+                      (k, _) => k.toLowerCase() == name.toLowerCase(),
+                    );
+                    return '';
+                  },
+                ),
+              ],
+            ),
           ],
         ),
         CommandNode.keyword(
@@ -935,6 +978,52 @@ class CiscoConfigCommands {
               'outside',
               help: 'Outside interface for address translation',
               handler: (_, _) => _setNatRole(d, NatRole.outside),
+            ),
+          ],
+        ),
+        CommandNode.keyword(
+          'ospf',
+          help: 'OSPF interface commands',
+          children: [
+            CommandNode.keyword(
+              'cost',
+              help: 'Interface cost',
+              children: [
+                CommandNode.arg(
+                  'cost',
+                  kind: ArgKind.integer,
+                  minInt: 1,
+                  maxInt: 65535,
+                  help: 'Cost',
+                  handler: (_, args) {
+                    final cost = int.parse(args['cost']!);
+                    for (final name in d.targetInterfaces) {
+                      d.device.config.interfaces[name]?.ospfCost = cost;
+                    }
+                    return '';
+                  },
+                ),
+              ],
+            ),
+            CommandNode.keyword(
+              'priority',
+              help: 'Router priority',
+              children: [
+                CommandNode.arg(
+                  'prio',
+                  kind: ArgKind.integer,
+                  minInt: 0,
+                  maxInt: 255,
+                  help: 'Priority',
+                  handler: (_, args) {
+                    final prio = int.parse(args['prio']!);
+                    for (final name in d.targetInterfaces) {
+                      d.device.config.interfaces[name]?.ospfPriority = prio;
+                    }
+                    return '';
+                  },
+                ),
+              ],
             ),
           ],
         ),
@@ -1139,6 +1228,100 @@ class CiscoConfigCommands {
             ),
           ],
         ),
+        CommandNode.keyword(
+          'port-security',
+          help: 'Security related command',
+          handler: (_, _) => _mutatePortSecurity(d, (cfg, _) {
+            cfg.portSecurity ??= PortSecurityConfig();
+            cfg.portSecurity!.enabled = true;
+          }),
+          children: [
+            CommandNode.keyword(
+              'maximum',
+              help: 'Max secure addresses',
+              children: [
+                CommandNode.arg(
+                  'max',
+                  kind: ArgKind.integer,
+                  minInt: 1,
+                  maxInt: 132,
+                  help: 'Maximum addresses',
+                  handler: (_, args) {
+                    final maxVal = int.parse(args['max']!);
+                    return _mutatePortSecurity(d, (cfg, _) {
+                      cfg.portSecurity ??= PortSecurityConfig();
+                      cfg.portSecurity!.maxMacAddresses = maxVal;
+                    });
+                  },
+                ),
+              ],
+            ),
+            CommandNode.keyword(
+              'mac-address',
+              help: 'Secure mac address',
+              children: [
+                CommandNode.keyword(
+                  'sticky',
+                  help: 'Configure dynamic secure addresses as sticky',
+                  handler: (_, _) => _mutatePortSecurity(d, (cfg, st) {
+                    final ps = cfg.portSecurity ??= PortSecurityConfig();
+                    ps.sticky = true;
+                    for (final m in st.secureLearnedMacs) {
+                      ps.allowedMacs.add(m.toCiscoString());
+                    }
+                    st.secureLearnedMacs.clear();
+                  }),
+                  children: [
+                    CommandNode.arg(
+                      'mac',
+                      kind: ArgKind.custom,
+                      validator: (t) => MacAddress.tryParse(t) != null,
+                      displayToken: '<H.H.H>',
+                      help: '48-bit MAC address',
+                      handler: (_, args) {
+                        final mac = MacAddress.parse(args['mac']!).toCiscoString();
+                        return _mutatePortSecurity(d, (cfg, _) {
+                          final ps = cfg.portSecurity ??= PortSecurityConfig();
+                          ps.sticky = true;
+                          ps.allowedMacs.add(mac);
+                        });
+                      },
+                    ),
+                  ],
+                ),
+                CommandNode.arg(
+                  'mac',
+                  kind: ArgKind.custom,
+                  validator: (t) => MacAddress.tryParse(t) != null,
+                  displayToken: '<H.H.H>',
+                  help: '48-bit MAC address',
+                  handler: (_, args) {
+                    final mac = MacAddress.parse(args['mac']!).toCiscoString();
+                    return _mutatePortSecurity(d, (cfg, _) {
+                      final ps = cfg.portSecurity ??= PortSecurityConfig();
+                      ps.allowedMacs.add(mac);
+                    });
+                  },
+                ),
+              ],
+            ),
+            CommandNode.keyword(
+              'violation',
+              help: 'Security violation mode',
+              children: [
+                for (final v in PortSecurityViolation.values)
+                  CommandNode.keyword(
+                    v.name,
+                    help: 'Security violation ${v.name} mode',
+                    handler: (_, _) => _mutatePortSecurity(d, (cfg, _) {
+                      final ps = cfg.portSecurity ??= PortSecurityConfig();
+                      ps.violation = v;
+                    }),
+                  ),
+              ],
+            ),
+          ],
+        ),
       ],
     ),
     CommandNode.keyword(
@@ -1211,6 +1394,71 @@ class CiscoConfigCommands {
                 }
                 return '';
               },
+            ),
+            CommandNode.keyword(
+              'port-security',
+              help: 'Negate port security settings',
+              handler: (_, _) => _mutatePortSecurity(d, (cfg, st) {
+                cfg.portSecurity?.enabled = false;
+                st.secureLearnedMacs.clear();
+              }),
+              children: [
+                CommandNode.keyword(
+                  'maximum',
+                  help: 'Reset maximum secure addresses to default (1)',
+                  handler: (_, _) => _mutatePortSecurity(d, (cfg, _) {
+                    cfg.portSecurity?.maxMacAddresses = 1;
+                  }),
+                ),
+                CommandNode.keyword(
+                  'violation',
+                  help: 'Reset violation mode to shutdown',
+                  handler: (_, _) => _mutatePortSecurity(d, (cfg, _) {
+                    cfg.portSecurity?.violation = PortSecurityViolation.shutdown;
+                  }),
+                ),
+                CommandNode.keyword(
+                  'mac-address',
+                  help: 'Remove secure MAC configuration',
+                  children: [
+                    CommandNode.keyword(
+                      'sticky',
+                      help: 'Disable sticky MAC learning',
+                      handler: (_, _) => _mutatePortSecurity(d, (cfg, _) {
+                        cfg.portSecurity?.sticky = false;
+                      }),
+                      children: [
+                        CommandNode.arg(
+                          'mac',
+                          kind: ArgKind.custom,
+                          validator: (t) => MacAddress.tryParse(t) != null,
+                          displayToken: '<H.H.H>',
+                          help: '48-bit MAC address',
+                          handler: (_, args) {
+                            final mac = MacAddress.parse(args['mac']!).toCiscoString();
+                            return _mutatePortSecurity(d, (cfg, _) {
+                              cfg.portSecurity?.allowedMacs.remove(mac);
+                            });
+                          },
+                        ),
+                      ],
+                    ),
+                    CommandNode.arg(
+                      'mac',
+                      kind: ArgKind.custom,
+                      validator: (t) => MacAddress.tryParse(t) != null,
+                      displayToken: '<H.H.H>',
+                      help: '48-bit MAC address',
+                      handler: (_, args) {
+                        final mac = MacAddress.parse(args['mac']!).toCiscoString();
+                        return _mutatePortSecurity(d, (cfg, _) {
+                          cfg.portSecurity?.allowedMacs.remove(mac);
+                        });
+                      },
+                    ),
+                  ],
+                ),
+              ],
             ),
           ],
         ),
@@ -1314,6 +1562,32 @@ class CiscoConfigCommands {
                   'outside',
                   help: 'Remove outside NAT role',
                   handler: (_, _) => _clearNatRole(d, NatRole.outside),
+                ),
+              ],
+            ),
+            CommandNode.keyword(
+              'ospf',
+              help: 'Negate OSPF interface commands',
+              children: [
+                CommandNode.keyword(
+                  'cost',
+                  help: 'Revert OSPF interface cost to default',
+                  handler: (_, _) {
+                    for (final name in d.targetInterfaces) {
+                      d.device.config.interfaces[name]?.ospfCost = null;
+                    }
+                    return '';
+                  },
+                ),
+                CommandNode.keyword(
+                  'priority',
+                  help: 'Revert OSPF interface priority to default',
+                  handler: (_, _) {
+                    for (final name in d.targetInterfaces) {
+                      d.device.config.interfaces[name]?.ospfPriority = null;
+                    }
+                    return '';
+                  },
                 ),
               ],
             ),
@@ -2644,11 +2918,36 @@ class CiscoConfigCommands {
     return '';
   }
 
+  static String _mutatePortSecurity(
+    CiscoIosDialect d,
+    void Function(InterfaceConfig cfg, OperationalPortState st) mutate,
+  ) {
+    if (d.device.role != DeviceRole.l2Switch &&
+        d.device.role != DeviceRole.l3Switch) {
+      return "% Invalid input detected at '^' marker.";
+    }
+    for (final name in d.targetInterfaces) {
+      final cfg = d.device.config.interfaces[name];
+      if (cfg == null || cfg.isSvi || cfg.isLoopback || cfg.isRoutedPort) {
+        return '% Command rejected: $name is not a switched port.';
+      }
+      mutate(cfg, d.device.runtime.portState(name));
+    }
+    return '';
+  }
+
   static String _setShutdown(CiscoIosDialect d, {required bool shutdown}) {
     final msgs = <String>[];
     for (final name in d.targetInterfaces) {
       final cfg = d.device.config.interfaces[name];
       if (cfg == null) continue;
+      final st = d.device.runtime.portState(name);
+      if (shutdown) {
+        st.errDisabled = false;
+        st.securityViolations = 0;
+        st.secureLearnedMacs.clear();
+        st.lastViolationMac = null;
+      }
       final wasUp = cfg.adminUp;
       cfg.adminUp = !shutdown;
       if (wasUp != cfg.adminUp) {

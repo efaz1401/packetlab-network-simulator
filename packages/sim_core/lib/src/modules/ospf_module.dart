@@ -56,9 +56,10 @@ final class OspfModule implements ProtocolModule {
     device.runtime.dynamicRoutes.removeWhere((r) => r.source == RouteSource.ospf);
   }
 
-  /// Computes OSPF interface cost = `max(1, 100000000 ~/ bandwidthBps)`.
+  /// Computes OSPF interface cost (`ospfCost` override, else `max(1, 100000000 ~/ bandwidthBps)`).
   static int interfaceCost(DeviceNode dev, String ifaceName) {
     final cfg = dev.config.interfaces[ifaceName];
+    if (cfg?.ospfCost != null) return cfg!.ospfCost!;
     if (cfg != null && cfg.isLoopback) return 1;
     final physName = cfg?.parentInterfaceName ?? ifaceName;
     final spec = dev.tryPort(physName);

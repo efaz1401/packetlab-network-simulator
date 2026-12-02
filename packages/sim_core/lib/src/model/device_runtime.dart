@@ -7,6 +7,10 @@ final class OperationalPortState {
   int rxPackets;
   int txPackets;
   OperationalSwitchMode switchMode;
+  bool errDisabled;
+  int securityViolations;
+  Set<MacAddress> secureLearnedMacs;
+  MacAddress? lastViolationMac;
 
   OperationalPortState({
     this.carrierUp = false,
@@ -14,7 +18,11 @@ final class OperationalPortState {
     this.rxPackets = 0,
     this.txPackets = 0,
     this.switchMode = OperationalSwitchMode.access,
-  });
+    this.errDisabled = false,
+    this.securityViolations = 0,
+    Set<MacAddress>? secureLearnedMacs,
+    this.lastViolationMac,
+  }) : secureLearnedMacs = secureLearnedMacs ?? <MacAddress>{};
 }
 
 final class CamEntry {

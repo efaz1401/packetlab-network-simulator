@@ -165,7 +165,7 @@ final class Topology {
         final st = dev.runtime.portState(p.name);
         final adminUp = cfg?.adminUp ?? (dev.role == DeviceRole.hub || dev.role == DeviceRole.pc || dev.role == DeviceRole.server);
         final peer = findPeer(PortRef(dev.id, p.name));
-        if (!dev.poweredOn || !adminUp || peer == null || !peer.device.poweredOn) {
+        if (!dev.poweredOn || !adminUp || st.errDisabled || peer == null || !peer.device.poweredOn) {
           st.carrierUp = false;
           st.lineProtocolUp = false;
           if ((dev.role == DeviceRole.l2Switch || dev.role == DeviceRole.l3Switch) &&
@@ -177,11 +177,12 @@ final class Topology {
           continue;
         }
         final peerCfg = peer.device.config.interfaces[peer.port.name];
+        final peerSt = peer.device.runtime.portState(peer.port.name);
         final peerAdminUp = peerCfg?.adminUp ??
             (peer.device.role == DeviceRole.hub ||
                 peer.device.role == DeviceRole.pc ||
                 peer.device.role == DeviceRole.server);
-        if (!peerAdminUp) {
+        if (!peerAdminUp || peerSt.errDisabled) {
           st.carrierUp = false;
           st.lineProtocolUp = false;
           if ((dev.role == DeviceRole.l2Switch || dev.role == DeviceRole.l3Switch) &&
@@ -265,7 +266,7 @@ final class Topology {
     final dev = devices[ref.deviceId];
     if (dev == null) return LinkLight.down;
     final st = dev.runtime.portState(ref.port);
-    if (!st.carrierUp || !st.lineProtocolUp) return LinkLight.down;
+    if (st.errDisabled || !st.carrierUp || !st.lineProtocolUp) return LinkLight.down;
     if (dev.role == DeviceRole.l2Switch || dev.role == DeviceRole.l3Switch) {
       final cfg = dev.config.interfaces[ref.port];
       if (cfg != null && !cfg.isRoutedPort) {

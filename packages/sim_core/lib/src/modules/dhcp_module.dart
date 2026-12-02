@@ -212,7 +212,7 @@ final class DhcpModule implements ProtocolModule {
       if ((dhcp.messageType == DhcpMessageType.discover ||
               dhcp.messageType == DhcpMessageType.request) &&
           ifaceCfg?.helperAddress != null &&
-          dhcp.giaddr == null &&
+          (dhcp.giaddr == null || dhcp.giaddr!.isZero) &&
           ifaceCfg?.ip != null) {
         final relayed = DhcpPacket(
           messageType: dhcp.messageType,
@@ -249,7 +249,8 @@ final class DhcpModule implements ProtocolModule {
 
       if ((dhcp.messageType == DhcpMessageType.offer ||
               dhcp.messageType == DhcpMessageType.ack) &&
-          dhcp.giaddr != null) {
+          dhcp.giaddr != null &&
+          !dhcp.giaddr!.isZero) {
         final clientIface = _findInterfaceByIp(dev, dhcp.giaddr!);
         if (clientIface != null) {
           engine.stackFor(dev.id).udp!.sendDatagram(
@@ -367,7 +368,8 @@ final class DhcpModule implements ProtocolModule {
   ) {
     final serverIp = server.config.interfaces[ingressIface]?.ip;
     if (serverIp == null) return;
-    final lookupIp = req.giaddr ?? serverIp;
+    final hasGiaddr = req.giaddr != null && !req.giaddr!.isZero;
+    final lookupIp = hasGiaddr ? req.giaddr! : serverIp;
     final pool = _matchPool(server, lookupIp);
     if (pool == null || pool.network == null || pool.mask == null) return;
 
@@ -396,7 +398,7 @@ final class DhcpModule implements ProtocolModule {
       giaddr: req.giaddr,
     );
 
-    if (req.giaddr != null) {
+    if (hasGiaddr) {
       // Relayed client: send unicast back to relay agent GIADDR on UDP/67.
       engine.stackFor(server.id).udp!.sendDatagram(
         server,

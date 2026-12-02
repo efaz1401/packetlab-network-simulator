@@ -3,6 +3,53 @@ import 'enums.dart';
 
 enum NatRole { none, inside, outside }
 
+enum PortSecurityViolation { shutdown, restrict, protect }
+
+/// Switch port security configuration for an Ethernet port.
+final class PortSecurityConfig {
+  bool enabled;
+  int maxMacAddresses;
+  bool sticky;
+  PortSecurityViolation violation;
+  Set<String> allowedMacs;
+
+  PortSecurityConfig({
+    this.enabled = false,
+    this.maxMacAddresses = 1,
+    this.sticky = false,
+    this.violation = PortSecurityViolation.shutdown,
+    Set<String>? allowedMacs,
+  }) : allowedMacs = allowedMacs ?? <String>{};
+
+  PortSecurityConfig copy() => PortSecurityConfig(
+        enabled: enabled,
+        maxMacAddresses: maxMacAddresses,
+        sticky: sticky,
+        violation: violation,
+        allowedMacs: Set<String>.of(allowedMacs),
+      );
+
+  PortSecurityConfig clone() => copy();
+
+  Map<String, Object?> toJson() => {
+        'enabled': enabled,
+        'maxMacAddresses': maxMacAddresses,
+        'sticky': sticky,
+        'violation': violation.name,
+        if (allowedMacs.isNotEmpty) 'allowedMacs': (allowedMacs.toList()..sort()),
+      };
+
+  factory PortSecurityConfig.fromJson(Map<String, Object?> json) => PortSecurityConfig(
+        enabled: (json['enabled'] as bool?) ?? false,
+        maxMacAddresses: (json['maxMacAddresses'] as int?) ?? 1,
+        sticky: (json['sticky'] as bool?) ?? false,
+        violation: json['violation'] == null
+            ? PortSecurityViolation.shutdown
+            : PortSecurityViolation.values.byName(json['violation']! as String),
+        allowedMacs: (json['allowedMacs'] as List<Object?>? ?? const []).cast<String>().toSet(),
+      );
+}
+
 /// Immutable hardware specification of a physical port on a device.
 final class PortSpec {
   final String name;
@@ -69,6 +116,9 @@ final class InterfaceConfig {
   String? aclIn;
   String? aclOut;
   NatRole natRole;
+  PortSecurityConfig? portSecurity;
+  int? ospfCost;
+  int? ospfPriority;
 
   InterfaceConfig({
     required this.name,
@@ -92,6 +142,9 @@ final class InterfaceConfig {
     this.aclIn,
     this.aclOut,
     this.natRole = NatRole.none,
+    this.portSecurity,
+    this.ospfCost,
+    this.ospfPriority,
   });
 
   bool get isSubInterface => name.contains('.');
@@ -129,6 +182,9 @@ final class InterfaceConfig {
         aclIn: aclIn,
         aclOut: aclOut,
         natRole: natRole,
+        portSecurity: portSecurity?.copy(),
+        ospfCost: ospfCost,
+        ospfPriority: ospfPriority,
       );
 
   Map<String, Object?> toJson() => {
@@ -153,6 +209,9 @@ final class InterfaceConfig {
         if (aclIn != null) 'aclIn': aclIn,
         if (aclOut != null) 'aclOut': aclOut,
         if (natRole != NatRole.none) 'natRole': natRole.name,
+        if (portSecurity != null) 'portSecurity': portSecurity!.toJson(),
+        if (ospfCost != null) 'ospfCost': ospfCost,
+        if (ospfPriority != null) 'ospfPriority': ospfPriority,
       };
 
   factory InterfaceConfig.fromJson(Map<String, Object?> json) => InterfaceConfig(
@@ -183,6 +242,11 @@ final class InterfaceConfig {
         natRole: json['natRole'] == null
             ? NatRole.none
             : NatRole.values.byName(json['natRole']! as String),
+        portSecurity: json['portSecurity'] == null
+            ? null
+            : PortSecurityConfig.fromJson((json['portSecurity']! as Map).cast<String, Object?>()),
+        ospfCost: json['ospfCost'] as int?,
+        ospfPriority: json['ospfPriority'] as int?,
       );
 }
 
@@ -769,6 +833,7 @@ final class DeviceConfig {
   Map<String, AccessListConfig> accessLists;
   List<StaticNatRule> staticNatRules;
   List<PatOverloadRule> patRules;
+  Map<String, Ipv4Address> ipHosts;
 
   DeviceConfig({
     required this.hostname,
@@ -793,6 +858,7 @@ final class DeviceConfig {
     Map<String, AccessListConfig>? accessLists,
     List<StaticNatRule>? staticNatRules,
     List<PatOverloadRule>? patRules,
+    Map<String, Ipv4Address>? ipHosts,
   })  : interfaces = interfaces ?? <String, InterfaceConfig>{},
         staticRoutes = staticRoutes ?? <StaticRoute>[],
         lines = lines ?? <String, LineConfig>{'con 0': LineConfig(), 'vty 0 4': LineConfig()},
@@ -801,7 +867,8 @@ final class DeviceConfig {
         dhcpPools = dhcpPools ?? <DhcpPoolConfig>[],
         accessLists = accessLists ?? <String, AccessListConfig>{},
         staticNatRules = staticNatRules ?? <StaticNatRule>[],
-        patRules = patRules ?? <PatOverloadRule>[];
+        patRules = patRules ?? <PatOverloadRule>[],
+        ipHosts = ipHosts ?? <String, Ipv4Address>{};
 
   DeviceConfig copy() => DeviceConfig(
         hostname: hostname,
@@ -826,6 +893,7 @@ final class DeviceConfig {
         accessLists: {for (final e in accessLists.entries) e.key: e.value.copy()},
         staticNatRules: [for (final r in staticNatRules) r.copy()],
         patRules: [for (final r in patRules) r.copy()],
+        ipHosts: Map<String, Ipv4Address>.of(ipHosts),
       );
 
   Map<String, Object?> toJson() => {
@@ -856,6 +924,8 @@ final class DeviceConfig {
           'staticNatRules': [for (final r in staticNatRules) r.toJson()],
         if (patRules.isNotEmpty)
           'patRules': [for (final r in patRules) r.toJson()],
+        if (ipHosts.isNotEmpty)
+          'ipHosts': {for (final e in ipHosts.entries) e.key: e.value.toString()},
       };
 
   factory DeviceConfig.fromJson(Map<String, Object?> json) {
@@ -863,6 +933,7 @@ final class DeviceConfig {
     final rawLines = (json['lines'] as Map? ?? const {}).cast<String, Object?>();
     final rawVlans = (json['vlans'] as Map? ?? const {'1': 'default'}).cast<String, Object?>();
     final rawAcls = (json['accessLists'] as Map? ?? const {}).cast<String, Object?>();
+    final rawIpHosts = (json['ipHosts'] as Map? ?? const {}).cast<String, Object?>();
     return DeviceConfig(
       hostname: json['hostname']! as String,
       enableSecret: json['enableSecret'] as String?,
@@ -915,6 +986,10 @@ final class DeviceConfig {
         for (final r in (json['patRules'] as List<Object?>? ?? const []))
           PatOverloadRule.fromJson((r! as Map).cast<String, Object?>()),
       ],
+      ipHosts: {
+        for (final e in rawIpHosts.entries)
+          e.key: Ipv4Address.parse(e.value! as String),
+      },
     );
   }
 }
