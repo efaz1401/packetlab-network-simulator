@@ -88,4 +88,23 @@ void main() {
     expect(session.isJobRunning, isFalse);
     session.dispose();
   });
+
+  test('helpFor and complete handle pure whitespace, tabs, and trailing tabs safely', () {
+    final tree = CommandTree([
+      CommandNode.keyword(
+        'show',
+        help: 'Show info',
+        children: [
+          CommandNode.keyword('version', help: 'Version', handler: (_, _) => 'v1'),
+        ],
+      ),
+    ]);
+    for (final raw in ['', ' ', '\t', '\r\n', '   \t  ']) {
+      expect(() => tree.helpFor(raw), returnsNormally);
+      expect(() => tree.complete(raw), returnsNormally);
+      expect(tree.helpFor(raw).map((h) => h.token), contains('show'));
+    }
+    expect(tree.helpFor('show \t').map((h) => h.token), contains('version'));
+    expect(tree.complete('show \t').candidates, contains('version'));
+  });
 }

@@ -49,25 +49,37 @@ final class SavedScenario {
 
   factory SavedScenario.fromJson(Map<String, Object?> json) {
     final name = json['name'];
-    if (name is! String || name.isEmpty) {
+    if (name is! String || name.trim().isEmpty) {
       throw const AptFormatException('Scenario missing valid "name"');
     }
     final rawPdus = json['pdus'];
     if (rawPdus is! List) {
       throw const AptFormatException('Scenario missing "pdus" list');
     }
+    if (rawPdus.length > AptJsonSerializer.maxPdusPerScenario) {
+      throw AptFormatException(
+        'Scenario "$name" exceeds max ${AptJsonSerializer.maxPdusPerScenario} PDUs',
+      );
+    }
     final pdus = <SavedPduSpec>[];
     for (final item in rawPdus) {
       if (item is! Map) {
         throw const AptFormatException('Invalid PDU entry in scenario');
       }
-      final map = item.cast<String, Object?>();
+      final map = AptJsonSerializer._stringKeyedMap(item, 'scenario PDU');
       final srcId = map['srcId'];
       final dstId = map['dstId'];
       final typeName = map['type'];
       final colorHex = map['colorHex'];
-      if (srcId is! String || dstId is! String || typeName is! String) {
-        throw const AptFormatException('PDU entry missing srcId/dstId/type');
+      if (srcId is! String ||
+          srcId.trim().isEmpty ||
+          dstId is! String ||
+          dstId.trim().isEmpty ||
+          typeName is! String) {
+        throw const AptFormatException('PDU entry missing valid srcId/dstId/type');
+      }
+      if (colorHex != null && colorHex is! String) {
+        throw const AptFormatException('PDU entry "colorHex" must be a string');
       }
       final ProtocolType type;
       try {
@@ -107,6 +119,37 @@ final class AptJsonSerializer {
 
   static const String formatName = 'android-packet-tracer';
   static const int currentSchemaVersion = 1;
+  static const int maxScenarios = 64;
+  static const int maxPdusPerScenario = 500;
+  static const double maxCoordinate = 100000.0;
+
+  static Map<String, Object?> _stringKeyedMap(
+    Map<Object?, Object?> raw,
+    String label,
+  ) {
+    final out = <String, Object?>{};
+    for (final e in raw.entries) {
+      final k = e.key;
+      if (k is! String) {
+        throw AptFormatException('Expected string keys in $label');
+      }
+      out[k] = e.value;
+    }
+    return out;
+  }
+
+  static void _validateOptionalCoord(
+    Object? raw,
+    String axis,
+    String deviceId,
+  ) {
+    if (raw == null) return;
+    if (raw is! num || !raw.isFinite || raw < 0 || raw > maxCoordinate) {
+      throw AptFormatException(
+        'Invalid "$axis" coordinate ($raw) on device "$deviceId"',
+      );
+    }
+  }
 
   static String encode(AptDocument doc) {
     final devices = <Map<String, Object?>>[
@@ -151,16 +194,26 @@ final class AptJsonSerializer {
     if (parsed is! Map) {
       throw const AptFormatException('Root JSON value must be an object');
     }
-    final root = parsed.cast<String, Object?>();
+    final root = _stringKeyedMap(parsed, 'root document');
     if (root['format'] != formatName) {
       throw AptFormatException(
         'Unsupported format "${root['format']}" (expected "$formatName")',
       );
     }
-    if (root['schemaVersion'] != currentSchemaVersion) {
+    final rawVersion = root['schemaVersion'];
+    if (rawVersion is! int || rawVersion != currentSchemaVersion) {
       throw AptFormatException(
-        'Unsupported schemaVersion "${root['schemaVersion']}" (expected $currentSchemaVersion)',
+        'Unsupported schemaVersion "$rawVersion" (expected $currentSchemaVersion)',
       );
+    }
+
+    final rawTitle = root['title'];
+    if (rawTitle != null && rawTitle is! String) {
+      throw const AptFormatException('Field "title" must be a string');
+    }
+    final rawInstructions = root['instructions'];
+    if (rawInstructions != null && rawInstructions is! String) {
+      throw const AptFormatException('Field "instructions" must be a string');
     }
 
     final rawDevices = root['devices'];
@@ -174,7 +227,7 @@ final class AptJsonSerializer {
       if (entry is! Map) {
         throw const AptFormatException('Device entry must be an object');
       }
-      final map = entry.cast<String, Object?>();
+      final map = _stringKeyedMap(entry, 'device entry');
       final id = map['id'];
       if (id is! String || id.trim().isEmpty) {
         throw const AptFormatException('Device entry missing non-empty "id"');
@@ -182,32 +235,66 @@ final class AptJsonSerializer {
       if (topo.devices.containsKey(id)) {
         throw AptFormatException('Duplicate device id "$id"');
       }
+      final vendorId = map['vendorId'];
+      if (vendorId != null && (vendorId is! String || vendorId.trim().isEmpty)) {
+        throw AptFormatException('Invalid "vendorId" on device "$id"');
+      }
+      final modelId = map['modelId'];
+      if (modelId is! String || modelId.trim().isEmpty) {
+        throw AptFormatException('Device "$id" missing non-empty "modelId"');
+      }
+      final displayName = map['displayName'];
+      if (displayName != null && displayName is! String) {
+        throw AptFormatException('Invalid "displayName" on device "$id"');
+      }
+      _validateOptionalCoord(map['x'], 'x', id);
+      _validateOptionalCoord(map['y'], 'y', id);
+
+      final poweredOn = map['poweredOn'];
+      if (poweredOn != null && poweredOn is! bool) {
+        throw AptFormatException('Invalid "poweredOn" on device "$id"');
+      }
+      final rawConfig = map['config'];
+      if (rawConfig != null && rawConfig is! Map) {
+        throw AptFormatException('Invalid "config" on device "$id"');
+      }
+      final rawStartup = map['startupConfig'];
+      if (rawStartup != null && rawStartup is! Map) {
+        throw AptFormatException('Invalid "startupConfig" on device "$id"');
+      }
+
       final DeviceNode node;
       try {
         node = deviceFactory(map);
-      } catch (e) {
+      } on FormatException catch (e) {
+        throw AptFormatException('Failed to reconstruct device "$id": ${e.message}');
+      } on ArgumentError catch (e) {
+        throw AptFormatException('Failed to reconstruct device "$id": $e');
+      } on StateError catch (e) {
         throw AptFormatException('Failed to reconstruct device "$id": $e');
       }
-      if (map['config'] is Map) {
+      if (rawConfig is Map) {
         try {
           node.config = DeviceConfig.fromJson(
-            (map['config']! as Map).cast<String, Object?>(),
+            _stringKeyedMap(rawConfig, 'device "$id" config'),
           );
-        } catch (e) {
-          throw AptFormatException('Invalid config on device "$id": $e');
+        } on FormatException catch (e) {
+          throw AptFormatException('Invalid config on device "$id": ${e.message}');
         }
       }
-      if (map['startupConfig'] is Map) {
+      if (rawStartup is Map) {
         try {
           node.startupConfig = DeviceConfig.fromJson(
-            (map['startupConfig']! as Map).cast<String, Object?>(),
+            _stringKeyedMap(rawStartup, 'device "$id" startupConfig'),
           );
-        } catch (e) {
-          throw AptFormatException('Invalid startupConfig on device "$id": $e');
+        } on FormatException catch (e) {
+          throw AptFormatException(
+            'Invalid startupConfig on device "$id": ${e.message}',
+          );
         }
       }
-      if (map['poweredOn'] is bool) {
-        node.poweredOn = map['poweredOn']! as bool;
+      if (poweredOn is bool) {
+        node.poweredOn = poweredOn;
       }
       topo.addDevice(node);
     }
@@ -218,9 +305,12 @@ final class AptJsonSerializer {
       }
       final Link link;
       try {
-        link = Link.fromJson(entry.cast<String, Object?>());
-      } catch (e) {
-        throw AptFormatException('Malformed link entry: $e');
+        link = Link.fromJson(_stringKeyedMap(entry, 'link entry'));
+      } on FormatException catch (e) {
+        throw AptFormatException('Malformed link entry: ${e.message}');
+      }
+      if (topo.links.containsKey(link.id)) {
+        throw AptFormatException('Duplicate link id "${link.id}"');
       }
       final devA = topo.devices[link.a.deviceId];
       final devB = topo.devices[link.b.deviceId];
@@ -243,47 +333,65 @@ final class AptJsonSerializer {
           id: link.id,
           explicitDce: link.dce,
         );
-      } catch (e) {
+      } on FormatException catch (e) {
+        throw AptFormatException('Invalid link "${link.id}": ${e.message}');
+      } on ArgumentError catch (e) {
+        throw AptFormatException('Invalid link "${link.id}": $e');
+      } on StateError catch (e) {
         throw AptFormatException('Invalid link "${link.id}": $e');
       }
     }
 
     final rawNotes = root['notes'];
-    if (rawNotes is List) {
+    if (rawNotes != null) {
+      if (rawNotes is! List) {
+        throw const AptFormatException('Field "notes" must be a list');
+      }
       for (final entry in rawNotes) {
         if (entry is! Map) {
           throw const AptFormatException('Note entry must be an object');
         }
         try {
-          topo.notes.add(CanvasNote.fromJson(entry.cast<String, Object?>()));
-        } catch (e) {
-          throw AptFormatException('Malformed note entry: $e');
+          topo.notes.add(
+            CanvasNote.fromJson(_stringKeyedMap(entry, 'note entry')),
+          );
+        } on FormatException catch (e) {
+          throw AptFormatException('Malformed note entry: ${e.message}');
         }
       }
     }
 
     final scenarios = <SavedScenario>[];
     final rawScenarios = root['scenarios'];
-    if (rawScenarios is List) {
+    if (rawScenarios != null) {
+      if (rawScenarios is! List) {
+        throw const AptFormatException('Field "scenarios" must be a list');
+      }
+      if (rawScenarios.length > maxScenarios) {
+        throw const AptFormatException(
+          'Document exceeds maximum of $maxScenarios saved scenarios',
+        );
+      }
       for (final entry in rawScenarios) {
         if (entry is! Map) {
           throw const AptFormatException('Scenario entry must be an object');
         }
-        scenarios.add(SavedScenario.fromJson(entry.cast<String, Object?>()));
+        scenarios.add(
+          SavedScenario.fromJson(_stringKeyedMap(entry, 'scenario entry')),
+        );
       }
     }
 
     topo.recomputeLinkStates();
-    final title = root['title'] is String && (root['title']! as String).isNotEmpty
-        ? root['title']! as String
+    final title = rawTitle is String && rawTitle.isNotEmpty
+        ? rawTitle
         : 'Untitled Lab';
-    final instructions = root['instructions'] as String?;
 
     return AptDocument(
       title: title,
       topology: topo,
       scenarios: scenarios,
-      instructions: instructions,
+      instructions: rawInstructions is String ? rawInstructions : null,
     );
   }
 }

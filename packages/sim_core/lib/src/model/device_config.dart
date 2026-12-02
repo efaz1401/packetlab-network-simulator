@@ -1,6 +1,218 @@
 import '../net/network_types.dart';
 import 'enums.dart';
 
+const double _maxValidCoordinate = 100000.0;
+
+String _reqString(
+  Map<String, Object?> json,
+  String key, {
+  bool allowEmpty = false,
+}) {
+  final val = json[key];
+  if (val is! String || (!allowEmpty && val.trim().isEmpty)) {
+    throw FormatException('Expected non-empty string for "$key"');
+  }
+  return val;
+}
+
+String? _optString(Map<String, Object?> json, String key) {
+  final val = json[key];
+  if (val == null) return null;
+  if (val is! String) {
+    throw FormatException('Expected string for "$key"');
+  }
+  return val;
+}
+
+bool _optBool(
+  Map<String, Object?> json,
+  String key, {
+  required bool fallback,
+}) {
+  final val = json[key];
+  if (val == null) return fallback;
+  if (val is! bool) {
+    throw FormatException('Expected boolean for "$key"');
+  }
+  return val;
+}
+
+int _checkIntRange(int val, String key, int? min, int? max) {
+  if (min != null && val < min) {
+    throw FormatException('Value $val for "$key" must be >= $min');
+  }
+  if (max != null && val > max) {
+    throw FormatException('Value $val for "$key" must be <= $max');
+  }
+  return val;
+}
+
+int _reqInt(Map<String, Object?> json, String key, {int? min, int? max}) {
+  final val = json[key];
+  if (val is! int) {
+    throw FormatException('Expected integer for "$key"');
+  }
+  return _checkIntRange(val, key, min, max);
+}
+
+int _optInt(
+  Map<String, Object?> json,
+  String key, {
+  required int fallback,
+  int? min,
+  int? max,
+}) {
+  final val = json[key];
+  if (val == null) return fallback;
+  if (val is! int) {
+    throw FormatException('Expected integer for "$key"');
+  }
+  return _checkIntRange(val, key, min, max);
+}
+
+int? _optIntOrNull(
+  Map<String, Object?> json,
+  String key, {
+  int? min,
+  int? max,
+}) {
+  final val = json[key];
+  if (val == null) return null;
+  if (val is! int) {
+    throw FormatException('Expected integer for "$key"');
+  }
+  return _checkIntRange(val, key, min, max);
+}
+
+double _reqCoord(Map<String, Object?> json, String key) {
+  final val = json[key];
+  if (val is! num || !val.isFinite || val < 0 || val > _maxValidCoordinate) {
+    throw FormatException('Invalid coordinate "$key": $val');
+  }
+  return val.toDouble();
+}
+
+Ipv4Address _reqIpv4(Map<String, Object?> json, String key) =>
+    Ipv4Address.parse(_reqString(json, key));
+
+Ipv4Address? _optIpv4(Map<String, Object?> json, String key) {
+  final raw = _optString(json, key);
+  return raw == null ? null : Ipv4Address.parse(raw);
+}
+
+SubnetMask _reqMask(Map<String, Object?> json, String key) =>
+    SubnetMask.parse(_reqString(json, key));
+
+SubnetMask? _optMask(Map<String, Object?> json, String key) {
+  final raw = _optString(json, key);
+  return raw == null ? null : SubnetMask.parse(raw);
+}
+
+MacAddress? _optMac(Map<String, Object?> json, String key) {
+  final raw = _optString(json, key);
+  return raw == null ? null : MacAddress.parse(raw);
+}
+
+T _reqEnum<T extends Enum>(
+  Map<String, Object?> json,
+  String key,
+  List<T> values,
+) {
+  final raw = _reqString(json, key);
+  try {
+    return values.byName(raw);
+  } on ArgumentError {
+    throw FormatException('Invalid value "$raw" for "$key"');
+  }
+}
+
+T _optEnum<T extends Enum>(
+  Map<String, Object?> json,
+  String key,
+  List<T> values, {
+  required T fallback,
+}) {
+  final raw = _optString(json, key);
+  if (raw == null) return fallback;
+  try {
+    return values.byName(raw);
+  } on ArgumentError {
+    throw FormatException('Invalid value "$raw" for "$key"');
+  }
+}
+
+Map<String, Object?> _asJsonMap(Object? raw, String label) {
+  if (raw is! Map) {
+    throw FormatException('Expected object for "$label"');
+  }
+  final out = <String, Object?>{};
+  for (final e in raw.entries) {
+    final k = e.key;
+    if (k is! String) {
+      throw FormatException('Expected string keys in "$label"');
+    }
+    out[k] = e.value;
+  }
+  return out;
+}
+
+Map<String, Object?> _optJsonMap(
+  Map<String, Object?> json,
+  String key, {
+  Map<String, Object?> fallback = const <String, Object?>{},
+}) {
+  final raw = json[key];
+  if (raw == null) return fallback;
+  return _asJsonMap(raw, key);
+}
+
+List<Object?> _optList(Map<String, Object?> json, String key) {
+  final raw = json[key];
+  if (raw == null) return const <Object?>[];
+  if (raw is! List) {
+    throw FormatException('Expected list for "$key"');
+  }
+  return raw;
+}
+
+List<String> _optStringList(
+  Map<String, Object?> json,
+  String key, {
+  bool allowEmpty = false,
+}) {
+  final raw = _optList(json, key);
+  final out = <String>[];
+  for (final item in raw) {
+    if (item is! String || (!allowEmpty && item.trim().isEmpty)) {
+      throw FormatException('Expected string entry in "$key"');
+    }
+    out.add(item);
+  }
+  return out;
+}
+
+List<T> _optModelList<T>(
+  Map<String, Object?> json,
+  String key,
+  T Function(Map<String, Object?>) parse,
+) =>
+    [
+      for (final item in _optList(json, key))
+        parse(_asJsonMap(item, '$key[]')),
+    ];
+
+Map<String, T> _optModelMap<T>(
+  Map<String, Object?> json,
+  String key,
+  T Function(Map<String, Object?>) parse,
+) {
+  final raw = _optJsonMap(json, key);
+  return {
+    for (final e in raw.entries)
+      e.key: parse(_asJsonMap(e.value, '$key[${e.key}]')),
+  };
+}
+
 enum NatRole { none, inside, outside }
 
 enum PortSecurityViolation { shutdown, restrict, protect }
@@ -39,15 +251,25 @@ final class PortSecurityConfig {
         if (allowedMacs.isNotEmpty) 'allowedMacs': (allowedMacs.toList()..sort()),
       };
 
-  factory PortSecurityConfig.fromJson(Map<String, Object?> json) => PortSecurityConfig(
-        enabled: (json['enabled'] as bool?) ?? false,
-        maxMacAddresses: (json['maxMacAddresses'] as int?) ?? 1,
-        sticky: (json['sticky'] as bool?) ?? false,
-        violation: json['violation'] == null
-            ? PortSecurityViolation.shutdown
-            : PortSecurityViolation.values.byName(json['violation']! as String),
-        allowedMacs: (json['allowedMacs'] as List<Object?>? ?? const []).cast<String>().toSet(),
-      );
+  factory PortSecurityConfig.fromJson(Map<String, Object?> json) {
+    final macs = <String>{};
+    for (final rawMac in _optStringList(json, 'allowedMacs')) {
+      MacAddress.parse(rawMac);
+      macs.add(rawMac);
+    }
+    return PortSecurityConfig(
+      enabled: _optBool(json, 'enabled', fallback: false),
+      maxMacAddresses: _optInt(json, 'maxMacAddresses', fallback: 1, min: 1, max: 8192),
+      sticky: _optBool(json, 'sticky', fallback: false),
+      violation: _optEnum(
+        json,
+        'violation',
+        PortSecurityViolation.values,
+        fallback: PortSecurityViolation.shutdown,
+      ),
+      allowedMacs: macs,
+    );
+  }
 }
 
 /// Immutable hardware specification of a physical port on a device.
@@ -214,40 +436,52 @@ final class InterfaceConfig {
         if (ospfPriority != null) 'ospfPriority': ospfPriority,
       };
 
-  factory InterfaceConfig.fromJson(Map<String, Object?> json) => InterfaceConfig(
-        name: json['name']! as String,
-        description: json['description'] as String?,
-        adminUp: (json['adminUp'] as bool?) ?? false,
-        ip: json['ip'] == null ? null : Ipv4Address.parse(json['ip']! as String),
-        mask: json['mask'] == null ? null : SubnetMask.parse(json['mask']! as String),
-        macOverride: json['macOverride'] == null ? null : MacAddress.parse(json['macOverride']! as String),
-        clockRate: json['clockRate'] as int?,
-        isRoutedPort: (json['isRoutedPort'] as bool?) ?? false,
-        ipFromDhcp: (json['ipFromDhcp'] as bool?) ?? false,
-        helperAddress: json['helperAddress'] == null ? null : Ipv4Address.parse(json['helperAddress']! as String),
-        mode: json['mode'] == null
-            ? SwitchportMode.dynamicAuto
-            : SwitchportMode.values.byName(json['mode']! as String),
-        nonegotiate: (json['nonegotiate'] as bool?) ?? false,
-        accessVlan: (json['accessVlan'] as int?) ?? 1,
-        nativeVlan: (json['nativeVlan'] as int?) ?? 1,
-        trunkAllowed: json['trunkAllowed'] == null
-            ? null
-            : (json['trunkAllowed']! as List<Object?>).cast<int>().toSet(),
-        portFast: (json['portFast'] as bool?) ?? false,
-        dot1qVlan: json['dot1qVlan'] as int?,
-        dot1qNative: (json['dot1qNative'] as bool?) ?? false,
-        aclIn: json['aclIn'] as String?,
-        aclOut: json['aclOut'] as String?,
-        natRole: json['natRole'] == null
-            ? NatRole.none
-            : NatRole.values.byName(json['natRole']! as String),
-        portSecurity: json['portSecurity'] == null
-            ? null
-            : PortSecurityConfig.fromJson((json['portSecurity']! as Map).cast<String, Object?>()),
-        ospfCost: json['ospfCost'] as int?,
-        ospfPriority: json['ospfPriority'] as int?,
-      );
+  factory InterfaceConfig.fromJson(Map<String, Object?> json) {
+    Set<int>? trunkAllowed;
+    if (json['trunkAllowed'] != null) {
+      trunkAllowed = <int>{};
+      for (final item in _optList(json, 'trunkAllowed')) {
+        if (item is! int || item < 1 || item > 4094) {
+          throw FormatException('Invalid VLAN id "$item" in "trunkAllowed"');
+        }
+        trunkAllowed.add(item);
+      }
+    }
+    final rawPortSec = json['portSecurity'];
+    return InterfaceConfig(
+      name: _reqString(json, 'name'),
+      description: _optString(json, 'description'),
+      adminUp: _optBool(json, 'adminUp', fallback: false),
+      ip: _optIpv4(json, 'ip'),
+      mask: _optMask(json, 'mask'),
+      macOverride: _optMac(json, 'macOverride'),
+      clockRate: _optIntOrNull(json, 'clockRate', min: 1),
+      isRoutedPort: _optBool(json, 'isRoutedPort', fallback: false),
+      ipFromDhcp: _optBool(json, 'ipFromDhcp', fallback: false),
+      helperAddress: _optIpv4(json, 'helperAddress'),
+      mode: _optEnum(
+        json,
+        'mode',
+        SwitchportMode.values,
+        fallback: SwitchportMode.dynamicAuto,
+      ),
+      nonegotiate: _optBool(json, 'nonegotiate', fallback: false),
+      accessVlan: _optInt(json, 'accessVlan', fallback: 1, min: 1, max: 4094),
+      nativeVlan: _optInt(json, 'nativeVlan', fallback: 1, min: 1, max: 4094),
+      trunkAllowed: trunkAllowed,
+      portFast: _optBool(json, 'portFast', fallback: false),
+      dot1qVlan: _optIntOrNull(json, 'dot1qVlan', min: 1, max: 4094),
+      dot1qNative: _optBool(json, 'dot1qNative', fallback: false),
+      aclIn: _optString(json, 'aclIn'),
+      aclOut: _optString(json, 'aclOut'),
+      natRole: _optEnum(json, 'natRole', NatRole.values, fallback: NatRole.none),
+      portSecurity: rawPortSec == null
+          ? null
+          : PortSecurityConfig.fromJson(_asJsonMap(rawPortSec, 'portSecurity')),
+      ospfCost: _optIntOrNull(json, 'ospfCost', min: 1, max: 65535),
+      ospfPriority: _optIntOrNull(json, 'ospfPriority', min: 0, max: 255),
+    );
+  }
 }
 
 /// Host-global IP settings (IP/mask live on `interfaces['FastEthernet0']`).
@@ -267,9 +501,9 @@ final class HostIpConfig {
       };
 
   factory HostIpConfig.fromJson(Map<String, Object?> json) => HostIpConfig(
-        dhcp: (json['dhcp'] as bool?) ?? false,
-        gateway: json['gateway'] == null ? null : Ipv4Address.parse(json['gateway']! as String),
-        dns: json['dns'] == null ? null : Ipv4Address.parse(json['dns']! as String),
+        dhcp: _optBool(json, 'dhcp', fallback: false),
+        gateway: _optIpv4(json, 'gateway'),
+        dns: _optIpv4(json, 'dns'),
       );
 }
 
@@ -305,11 +539,11 @@ final class StaticRoute {
       };
 
   factory StaticRoute.fromJson(Map<String, Object?> json) => StaticRoute(
-        network: Ipv4Address.parse(json['network']! as String),
-        mask: SubnetMask.parse(json['mask']! as String),
-        nextHop: json['nextHop'] == null ? null : Ipv4Address.parse(json['nextHop']! as String),
-        exitInterface: json['exitInterface'] as String?,
-        ad: (json['ad'] as int?) ?? 1,
+        network: _reqIpv4(json, 'network'),
+        mask: _reqMask(json, 'mask'),
+        nextHop: _optIpv4(json, 'nextHop'),
+        exitInterface: _optString(json, 'exitInterface'),
+        ad: _optInt(json, 'ad', fallback: 1, min: 1, max: 255),
       );
 
   @override
@@ -339,8 +573,8 @@ final class LineConfig {
       };
 
   factory LineConfig.fromJson(Map<String, Object?> json) => LineConfig(
-        password: json['password'] as String?,
-        login: (json['login'] as bool?) ?? false,
+        password: _optString(json, 'password'),
+        login: _optBool(json, 'login', fallback: false),
       );
 }
 
@@ -368,11 +602,11 @@ final class CanvasNote {
       };
 
   factory CanvasNote.fromJson(Map<String, Object?> json) => CanvasNote(
-        id: json['id']! as String,
-        x: (json['x']! as num).toDouble(),
-        y: (json['y']! as num).toDouble(),
-        text: json['text']! as String,
-        colorHex: (json['colorHex'] as String?) ?? '#FFF59D',
+        id: _reqString(json, 'id'),
+        x: _reqCoord(json, 'x'),
+        y: _reqCoord(json, 'y'),
+        text: _reqString(json, 'text', allowEmpty: true),
+        colorHex: _optString(json, 'colorHex') ?? '#FFF59D',
       );
 }
 
@@ -416,13 +650,13 @@ final class DhcpPoolConfig {
       };
 
   factory DhcpPoolConfig.fromJson(Map<String, Object?> json) => DhcpPoolConfig(
-        name: json['name']! as String,
-        network: json['network'] == null ? null : Ipv4Address.parse(json['network']! as String),
-        mask: json['mask'] == null ? null : SubnetMask.parse(json['mask']! as String),
-        defaultRouter: json['defaultRouter'] == null ? null : Ipv4Address.parse(json['defaultRouter']! as String),
-        dnsServer: json['dnsServer'] == null ? null : Ipv4Address.parse(json['dnsServer']! as String),
-        startIp: json['startIp'] == null ? null : Ipv4Address.parse(json['startIp']! as String),
-        maxUsers: (json['maxUsers'] as int?) ?? 254,
+        name: _reqString(json, 'name'),
+        network: _optIpv4(json, 'network'),
+        mask: _optMask(json, 'mask'),
+        defaultRouter: _optIpv4(json, 'defaultRouter'),
+        dnsServer: _optIpv4(json, 'dnsServer'),
+        startIp: _optIpv4(json, 'startIp'),
+        maxUsers: _optInt(json, 'maxUsers', fallback: 254, min: 1, max: 65535),
       );
 }
 
@@ -438,9 +672,9 @@ final class DnsRecord {
   Map<String, Object?> toJson() => {'name': name, 'type': type.name, 'value': value};
 
   factory DnsRecord.fromJson(Map<String, Object?> json) => DnsRecord(
-        name: json['name']! as String,
-        type: DnsRecordType.values.byName(json['type']! as String),
-        value: json['value']! as String,
+        name: _reqString(json, 'name'),
+        type: _reqEnum(json, 'type', DnsRecordType.values),
+        value: _reqString(json, 'value'),
       );
 }
 
@@ -479,17 +713,28 @@ final class ServerServicesConfig {
         'httpPages': httpPages,
       };
 
-  factory ServerServicesConfig.fromJson(Map<String, Object?> json) => ServerServicesConfig(
-        dhcpEnabled: (json['dhcpEnabled'] as bool?) ?? false,
-        dnsEnabled: (json['dnsEnabled'] as bool?) ?? false,
-        httpEnabled: (json['httpEnabled'] as bool?) ?? true,
-        dnsRecords: [
-          for (final r in (json['dnsRecords'] as List<Object?>? ?? const []))
-            DnsRecord.fromJson((r! as Map).cast<String, Object?>()),
-        ],
-        httpPages: ((json['httpPages'] as Map?)?.cast<String, String>()) ??
-            {'/index.html': '<html><body><h1>Android Packet Tracer Beta</h1></body></html>'},
-      );
+  factory ServerServicesConfig.fromJson(Map<String, Object?> json) {
+    Map<String, String>? pages;
+    if (json['httpPages'] != null) {
+      final rawPages = _asJsonMap(json['httpPages'], 'httpPages');
+      pages = <String, String>{};
+      for (final e in rawPages.entries) {
+        final v = e.value;
+        if (v is! String) {
+          throw FormatException('Expected string page content for "${e.key}"');
+        }
+        pages[e.key] = v;
+      }
+    }
+    return ServerServicesConfig(
+      dhcpEnabled: _optBool(json, 'dhcpEnabled', fallback: false),
+      dnsEnabled: _optBool(json, 'dnsEnabled', fallback: false),
+      httpEnabled: _optBool(json, 'httpEnabled', fallback: true),
+      dnsRecords: _optModelList(json, 'dnsRecords', DnsRecord.fromJson),
+      httpPages: pages ??
+          {'/index.html': '<html><body><h1>Android Packet Tracer Beta</h1></body></html>'},
+    );
+  }
 }
 
 final class RipConfig {
@@ -525,14 +770,14 @@ final class RipConfig {
       };
 
   factory RipConfig.fromJson(Map<String, Object?> json) => RipConfig(
-        version: (json['version'] as int?) ?? 1,
-        autoSummary: (json['autoSummary'] as bool?) ?? true,
-        defaultInfoOriginate: (json['defaultInfoOriginate'] as bool?) ?? false,
+        version: _optInt(json, 'version', fallback: 1, min: 1, max: 2),
+        autoSummary: _optBool(json, 'autoSummary', fallback: true),
+        defaultInfoOriginate: _optBool(json, 'defaultInfoOriginate', fallback: false),
         networks: [
-          for (final n in (json['networks'] as List<Object?>? ?? const []))
-            Ipv4Address.parse(n! as String),
+          for (final rawIp in _optStringList(json, 'networks'))
+            Ipv4Address.parse(rawIp),
         ],
-        passiveInterfaces: (json['passiveInterfaces'] as List<Object?>? ?? const []).cast<String>().toSet(),
+        passiveInterfaces: _optStringList(json, 'passiveInterfaces').toSet(),
       );
 }
 
@@ -546,9 +791,9 @@ final class OspfNetworkStatement {
   Map<String, Object?> toJson() => {'network': network.toString(), 'wildcard': wildcard.toString(), 'area': area};
 
   factory OspfNetworkStatement.fromJson(Map<String, Object?> json) => OspfNetworkStatement(
-        network: Ipv4Address.parse(json['network']! as String),
-        wildcard: Ipv4Address.parse(json['wildcard']! as String),
-        area: json['area']! as int,
+        network: _reqIpv4(json, 'network'),
+        wildcard: _reqIpv4(json, 'wildcard'),
+        area: _reqInt(json, 'area', min: 0, max: 4294967295),
       );
 
   @override
@@ -592,14 +837,11 @@ final class OspfConfig {
       };
 
   factory OspfConfig.fromJson(Map<String, Object?> json) => OspfConfig(
-        processId: json['processId']! as int,
-        routerId: json['routerId'] == null ? null : Ipv4Address.parse(json['routerId']! as String),
-        defaultInfoOriginate: (json['defaultInfoOriginate'] as bool?) ?? false,
-        networks: [
-          for (final n in (json['networks'] as List<Object?>? ?? const []))
-            OspfNetworkStatement.fromJson((n! as Map).cast<String, Object?>()),
-        ],
-        passiveInterfaces: (json['passiveInterfaces'] as List<Object?>? ?? const []).cast<String>().toSet(),
+        processId: _reqInt(json, 'processId', min: 1, max: 65535),
+        routerId: _optIpv4(json, 'routerId'),
+        defaultInfoOriginate: _optBool(json, 'defaultInfoOriginate', fallback: false),
+        networks: _optModelList(json, 'networks', OspfNetworkStatement.fromJson),
+        passiveInterfaces: _optStringList(json, 'passiveInterfaces').toSet(),
       );
 }
 
@@ -667,15 +909,18 @@ final class AclEntry {
       };
 
   factory AclEntry.fromJson(Map<String, Object?> json) => AclEntry(
-        action: AclAction.values.byName(json['action']! as String),
-        protocol: json['protocol'] == null
-            ? AclProtocol.ip
-            : AclProtocol.values.byName(json['protocol']! as String),
-        srcIp: json['srcIp'] == null ? null : Ipv4Address.parse(json['srcIp']! as String),
-        srcWildcard: json['srcWildcard'] == null ? null : Ipv4Address.parse(json['srcWildcard']! as String),
-        dstIp: json['dstIp'] == null ? null : Ipv4Address.parse(json['dstIp']! as String),
-        dstWildcard: json['dstWildcard'] == null ? null : Ipv4Address.parse(json['dstWildcard']! as String),
-        dstPortEq: json['dstPortEq'] as int?,
+        action: _reqEnum(json, 'action', AclAction.values),
+        protocol: _optEnum(
+          json,
+          'protocol',
+          AclProtocol.values,
+          fallback: AclProtocol.ip,
+        ),
+        srcIp: _optIpv4(json, 'srcIp'),
+        srcWildcard: _optIpv4(json, 'srcWildcard'),
+        dstIp: _optIpv4(json, 'dstIp'),
+        dstWildcard: _optIpv4(json, 'dstWildcard'),
+        dstPortEq: _optIntOrNull(json, 'dstPortEq', min: 1, max: 65535),
       );
 
   @override
@@ -730,12 +975,9 @@ final class AccessListConfig {
       };
 
   factory AccessListConfig.fromJson(Map<String, Object?> json) => AccessListConfig(
-        name: json['name']! as String,
-        type: AclType.values.byName(json['type']! as String),
-        entries: [
-          for (final e in (json['entries'] as List<Object?>? ?? const []))
-            AclEntry.fromJson((e! as Map).cast<String, Object?>()),
-        ],
+        name: _reqString(json, 'name'),
+        type: _reqEnum(json, 'type', AclType.values),
+        entries: _optModelList(json, 'entries', AclEntry.fromJson),
       );
 }
 
@@ -760,8 +1002,8 @@ final class StaticNatRule {
       };
 
   factory StaticNatRule.fromJson(Map<String, Object?> json) => StaticNatRule(
-        insideLocal: Ipv4Address.parse(json['insideLocal']! as String),
-        insideGlobal: Ipv4Address.parse(json['insideGlobal']! as String),
+        insideLocal: _reqIpv4(json, 'insideLocal'),
+        insideGlobal: _reqIpv4(json, 'insideGlobal'),
       );
 
   @override
@@ -795,8 +1037,8 @@ final class PatOverloadRule {
       };
 
   factory PatOverloadRule.fromJson(Map<String, Object?> json) => PatOverloadRule(
-        aclName: json['aclName']! as String,
-        outsideInterface: json['outsideInterface']! as String,
+        aclName: _reqString(json, 'aclName'),
+        outsideInterface: _reqString(json, 'outsideInterface'),
       );
 
   @override
@@ -956,76 +1198,98 @@ final class DeviceConfig {
       };
 
   factory DeviceConfig.fromJson(Map<String, Object?> json) {
-    final rawIfaces = (json['interfaces'] as Map? ?? const {}).cast<String, Object?>();
-    final rawLines = (json['lines'] as Map? ?? const {}).cast<String, Object?>();
-    final rawVlans = (json['vlans'] as Map? ?? const {'1': 'default'}).cast<String, Object?>();
-    final rawAcls = (json['accessLists'] as Map? ?? const {}).cast<String, Object?>();
-    final rawIpHosts = (json['ipHosts'] as Map? ?? const {}).cast<String, Object?>();
-    final rawLocalUsers = (json['localUsers'] as Map? ?? const {}).cast<String, Object?>();
+    final rawVlans = _optJsonMap(
+      json,
+      'vlans',
+      fallback: const <String, Object?>{'1': 'default'},
+    );
+    final vlans = <int, String>{};
+    for (final e in rawVlans.entries) {
+      final vid = int.tryParse(e.key);
+      if (vid == null || vid < 1 || vid > 4094) {
+        throw FormatException('Invalid VLAN id "${e.key}"');
+      }
+      final vName = e.value;
+      if (vName is! String) {
+        throw FormatException('VLAN "${e.key}" name must be a string');
+      }
+      vlans[vid] = vName;
+    }
+
+    final dhcpExcluded = <(Ipv4Address, Ipv4Address)>[];
+    for (final item in _optList(json, 'dhcpExcluded')) {
+      if (item is! List || item.length != 2) {
+        throw const FormatException('Expected [lowIp, highIp] pair in "dhcpExcluded"');
+      }
+      final lowRaw = item[0];
+      final highRaw = item[1];
+      if (lowRaw is! String || highRaw is! String) {
+        throw const FormatException('Expected IP strings in "dhcpExcluded"');
+      }
+      dhcpExcluded.add((Ipv4Address.parse(lowRaw), Ipv4Address.parse(highRaw)));
+    }
+
+    final ipHosts = <String, Ipv4Address>{};
+    for (final e in _optJsonMap(json, 'ipHosts').entries) {
+      if (e.key.trim().isEmpty || e.value is! String) {
+        throw FormatException('Invalid ipHosts entry for "${e.key}"');
+      }
+      ipHosts[e.key] = Ipv4Address.parse(e.value! as String);
+    }
+
+    final localUsers = <String, String>{};
+    for (final e in _optJsonMap(json, 'localUsers').entries) {
+      final pass = e.value;
+      if (e.key.trim().isEmpty || pass is! String) {
+        throw FormatException('Invalid localUsers entry for "${e.key}"');
+      }
+      localUsers[e.key] = pass;
+    }
+
+    final vtyTransportInput = _optString(json, 'vtyTransportInput') ?? 'telnet';
+    const validTransports = {'telnet', 'ssh', 'all', 'none'};
+    if (!validTransports.contains(vtyTransportInput)) {
+      throw FormatException('Invalid vtyTransportInput "$vtyTransportInput"');
+    }
+
     return DeviceConfig(
-      hostname: json['hostname']! as String,
-      enableSecret: json['enableSecret'] as String?,
-      enablePassword: json['enablePassword'] as String?,
-      bannerMotd: json['bannerMotd'] as String?,
-      domainLookup: (json['domainLookup'] as bool?) ?? true,
-      passwordEncryption: (json['passwordEncryption'] as bool?) ?? false,
-      interfaces: {
-        for (final e in rawIfaces.entries)
-          e.key: InterfaceConfig.fromJson((e.value! as Map).cast<String, Object?>()),
-      },
-      staticRoutes: [
-        for (final r in (json['staticRoutes'] as List<Object?>? ?? const []))
-          StaticRoute.fromJson((r! as Map).cast<String, Object?>()),
-      ],
-      defaultGateway: json['defaultGateway'] == null ? null : Ipv4Address.parse(json['defaultGateway']! as String),
-      ipRouting: (json['ipRouting'] as bool?) ?? false,
-      host: json['host'] == null ? null : HostIpConfig.fromJson((json['host']! as Map).cast<String, Object?>()),
-      lines: {
-        for (final e in rawLines.entries)
-          e.key: LineConfig.fromJson((e.value! as Map).cast<String, Object?>()),
-      },
-      vlans: {for (final e in rawVlans.entries) int.parse(e.key): e.value! as String},
-      stpPriority: (json['stpPriority'] as int?) ?? 32768,
-      dhcpExcluded: [
-        for (final r in (json['dhcpExcluded'] as List<Object?>? ?? const []))
-          (
-            Ipv4Address.parse((r! as List<Object?>)[0]! as String),
-            Ipv4Address.parse(r[1]! as String),
-          ),
-      ],
-      dhcpPools: [
-        for (final p in (json['dhcpPools'] as List<Object?>? ?? const []))
-          DhcpPoolConfig.fromJson((p! as Map).cast<String, Object?>()),
-      ],
+      hostname: _reqString(json, 'hostname'),
+      enableSecret: _optString(json, 'enableSecret'),
+      enablePassword: _optString(json, 'enablePassword'),
+      bannerMotd: _optString(json, 'bannerMotd'),
+      domainLookup: _optBool(json, 'domainLookup', fallback: true),
+      passwordEncryption: _optBool(json, 'passwordEncryption', fallback: false),
+      interfaces: _optModelMap(json, 'interfaces', InterfaceConfig.fromJson),
+      staticRoutes: _optModelList(json, 'staticRoutes', StaticRoute.fromJson),
+      defaultGateway: _optIpv4(json, 'defaultGateway'),
+      ipRouting: _optBool(json, 'ipRouting', fallback: false),
+      host: json['host'] == null
+          ? null
+          : HostIpConfig.fromJson(_asJsonMap(json['host'], 'host')),
+      lines: _optModelMap(json, 'lines', LineConfig.fromJson),
+      vlans: vlans,
+      stpPriority: _optInt(json, 'stpPriority', fallback: 32768, min: 0, max: 61440),
+      dhcpExcluded: dhcpExcluded,
+      dhcpPools: _optModelList(json, 'dhcpPools', DhcpPoolConfig.fromJson),
       services: json['services'] == null
           ? null
-          : ServerServicesConfig.fromJson((json['services']! as Map).cast<String, Object?>()),
-      rip: json['rip'] == null ? null : RipConfig.fromJson((json['rip']! as Map).cast<String, Object?>()),
-      ospf: json['ospf'] == null ? null : OspfConfig.fromJson((json['ospf']! as Map).cast<String, Object?>()),
-      accessLists: {
-        for (final e in rawAcls.entries)
-          e.key: AccessListConfig.fromJson((e.value! as Map).cast<String, Object?>()),
-      },
-      staticNatRules: [
-        for (final r in (json['staticNatRules'] as List<Object?>? ?? const []))
-          StaticNatRule.fromJson((r! as Map).cast<String, Object?>()),
-      ],
-      patRules: [
-        for (final r in (json['patRules'] as List<Object?>? ?? const []))
-          PatOverloadRule.fromJson((r! as Map).cast<String, Object?>()),
-      ],
-      ipHosts: {
-        for (final e in rawIpHosts.entries)
-          e.key: Ipv4Address.parse(e.value! as String),
-      },
-      domainName: json['domainName'] as String?,
-      rsaKeyBits: (json['rsaKeyBits'] as int?) ?? 0,
-      sshVersion: (json['sshVersion'] as int?) ?? 2,
-      localUsers: {
-        for (final e in rawLocalUsers.entries) e.key: e.value! as String,
-      },
-      vtyTransportInput: (json['vtyTransportInput'] as String?) ?? 'telnet',
-      vtyLoginLocal: (json['vtyLoginLocal'] as bool?) ?? false,
+          : ServerServicesConfig.fromJson(_asJsonMap(json['services'], 'services')),
+      rip: json['rip'] == null
+          ? null
+          : RipConfig.fromJson(_asJsonMap(json['rip'], 'rip')),
+      ospf: json['ospf'] == null
+          ? null
+          : OspfConfig.fromJson(_asJsonMap(json['ospf'], 'ospf')),
+      accessLists: _optModelMap(json, 'accessLists', AccessListConfig.fromJson),
+      staticNatRules: _optModelList(json, 'staticNatRules', StaticNatRule.fromJson),
+      patRules: _optModelList(json, 'patRules', PatOverloadRule.fromJson),
+      ipHosts: ipHosts,
+      domainName: _optString(json, 'domainName'),
+      rsaKeyBits: _optInt(json, 'rsaKeyBits', fallback: 0, min: 0, max: 16384),
+      sshVersion: _optInt(json, 'sshVersion', fallback: 2, min: 1, max: 2),
+      localUsers: localUsers,
+      vtyTransportInput: vtyTransportInput,
+      vtyLoginLocal: _optBool(json, 'vtyLoginLocal', fallback: false),
     );
   }
 }

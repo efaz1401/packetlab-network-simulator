@@ -321,7 +321,8 @@ class CommandTree {
 
   /// Tab-completes [input], expanding unambiguous keyword abbreviations.
   TabCompleteResult complete(String input) {
-    final trailingSpace = input.isNotEmpty && input.endsWith(' ');
+    final trailingSpace =
+        input.isNotEmpty && RegExp(r'\s$').hasMatch(input);
     final tokens = tokenize(input);
     if (tokens.isEmpty) {
       return TabCompleteResult(
@@ -394,8 +395,9 @@ class CommandTree {
 
   /// Returns context-sensitive `?` help items for [input].
   List<CliHelpItem> helpFor(String input) {
-    final trailingSpace = input.isEmpty || input.endsWith(' ');
     final tokens = tokenize(input);
+    final trailingSpace =
+        tokens.isEmpty || RegExp(r'\s$').hasMatch(input);
     var currentNodes = roots;
     CommandNode? currentParent;
 
@@ -413,7 +415,7 @@ class CommandTree {
       currentNodes = step.node.children;
     }
 
-    if (trailingSpace) {
+    if (trailingSpace || tokens.isEmpty) {
       final items = <CliHelpItem>[
         for (final node in currentNodes) CliHelpItem(node.helpToken, node.help),
       ];
