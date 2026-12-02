@@ -10,7 +10,7 @@
       "modelId": "cisco_1941",
       "displayName": "R0",
       "x": 260.0,
-      "y": 60.0,
+      "y": 75.0,
       "poweredOn": true,
       "config": {
         "hostname": "R0",
@@ -133,7 +133,7 @@
       "modelId": "cisco_2960",
       "displayName": "SW0",
       "x": 260.0,
-      "y": 200.0,
+      "y": 215.0,
       "poweredOn": true,
       "config": {
         "hostname": "SW0",
@@ -418,7 +418,7 @@
       "modelId": "generic_pc",
       "displayName": "PC-Sales",
       "x": 100.0,
-      "y": 330.0,
+      "y": 345.0,
       "poweredOn": true,
       "config": {
         "hostname": "PC-Sales",
@@ -461,7 +461,7 @@
       "modelId": "generic_pc",
       "displayName": "PC-Eng",
       "x": 420.0,
-      "y": 330.0,
+      "y": 345.0,
       "poweredOn": true,
       "config": {
         "hostname": "PC-Eng",
@@ -522,22 +522,22 @@
   "notes": [
     {
       "id": "note_1",
-      "x": 40.0,
-      "y": 220.0,
+      "x": 10.0,
+      "y": 190.0,
       "text": "VLAN 10 (SALES)\n10.0.10.0/24",
       "colorHex": "#FFF59D"
     },
     {
       "id": "note_2",
-      "x": 390.0,
-      "y": 220.0,
+      "x": 350.0,
+      "y": 190.0,
       "text": "VLAN 20 (ENG)\n10.0.20.0/24",
       "colorHex": "#FFF59D"
     },
     {
       "id": "note_3",
-      "x": 350.0,
-      "y": 70.0,
+      "x": 340.0,
+      "y": 48.0,
       "text": "802.1Q Trunk\nG0/0.10 & G0/0.20",
       "colorHex": "#FFF59D"
     }

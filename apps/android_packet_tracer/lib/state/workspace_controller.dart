@@ -56,6 +56,7 @@ class WorkspaceController extends ChangeNotifier {
   bool _disposed = false;
   final ValueNotifier<int> clockMsNotifier = ValueNotifier<int>(0);
   int _paintRevision = 0;
+  int _viewportFitGeneration = 0;
 
   Timer? _realtimeTimer;
   Timer? _autoPlayTimer;
@@ -79,6 +80,41 @@ class WorkspaceController extends ChangeNotifier {
   List<ActiveEnvelope> get activeEnvelopes => _activeEnvelopes;
   int get envelopeGeneration => _envelopeGeneration;
   int get paintRevision => _paintRevision;
+  int get viewportFitGeneration => _viewportFitGeneration;
+
+  /// Requests [TopologyCanvas] to auto-fit and center the active topology.
+  void requestFitToScreen() {
+    _viewportFitGeneration++;
+    notifyListeners();
+  }
+
+  /// Returns the user-facing hostname for [dev] (custom CLI `hostname` if
+  /// changed from factory default, otherwise `dev.displayName`).
+  static String friendlyNameOf(DeviceNode dev) =>
+      dev.config.hostname != dev.factoryConfig.hostname
+      ? dev.config.hostname
+      : dev.displayName;
+
+  /// Resolves [deviceId] to its friendly hostname inside [topology], falling
+  /// back to [deviceId] when unavailable.
+  static String friendlyDeviceNameFor(Topology topology, String deviceId) {
+    final dev = topology.devices[deviceId];
+    return dev == null ? deviceId : friendlyNameOf(dev);
+  }
+
+  /// Resolves [deviceId] to its friendly hostname in the active topology.
+  String friendlyDeviceName(String deviceId) =>
+      friendlyDeviceNameFor(topology, deviceId);
+
+  /// User-facing cable label for [cable].
+  static String friendlyCableName(CableType cable) => switch (cable) {
+    CableType.autoChoose => 'Auto-Choose',
+    CableType.copperStraight => 'Copper Straight-Through',
+    CableType.copperCross => 'Copper Cross-Over',
+    CableType.serialDce => 'Serial DCE',
+    CableType.serialDte => 'Serial DTE',
+    CableType.console => 'Console',
+  };
 
   void toggleConstantDelay() {
     engine.constantDelay = !engine.constantDelay;
@@ -560,6 +596,7 @@ class WorkspaceController extends ChangeNotifier {
       ..constantDelay = prevConstantDelay;
     clockMsNotifier.value = engine.clockMs;
     isDirty = false;
+    _viewportFitGeneration++;
     notifyListeners();
   }
 

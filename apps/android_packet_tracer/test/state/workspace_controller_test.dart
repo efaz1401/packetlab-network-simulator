@@ -168,4 +168,51 @@ void main() {
     expect(ctrl.clockMsNotifier.value, 0);
     ctrl.dispose();
   });
+
+  test('viewportFitGeneration_and_friendly_device_and_cable_names', () {
+    final ctrl = WorkspaceController(startTicker: false);
+    expect(ctrl.viewportFitGeneration, 0);
+
+    ctrl.requestFitToScreen();
+    expect(ctrl.viewportFitGeneration, 1);
+
+    ctrl.replaceTopology(Topology());
+    expect(ctrl.viewportFitGeneration, 2);
+
+    final sw0 = ctrl.addDeviceFromTemplate(
+      'cisco',
+      'cisco_2960',
+      const Offset(100, 100),
+    );
+    expect(ctrl.friendlyDeviceName(sw0.id), 'Switch0');
+    ctrl.terminalFor(sw0.id).pasteLines('en\nconf t\nhostname SW0-Root\nend');
+    expect(ctrl.friendlyDeviceName(sw0.id), 'SW0-Root');
+    expect(ctrl.friendlyDeviceName('missing_id'), 'missing_id');
+
+    expect(
+      WorkspaceController.friendlyCableName(CableType.autoChoose),
+      'Auto-Choose',
+    );
+    expect(
+      WorkspaceController.friendlyCableName(CableType.copperStraight),
+      'Copper Straight-Through',
+    );
+    expect(
+      WorkspaceController.friendlyCableName(CableType.copperCross),
+      'Copper Cross-Over',
+    );
+    expect(
+      WorkspaceController.friendlyCableName(CableType.serialDce),
+      'Serial DCE',
+    );
+    expect(
+      WorkspaceController.friendlyCableName(CableType.serialDte),
+      'Serial DTE',
+    );
+    expect(
+      WorkspaceController.friendlyCableName(CableType.console),
+      'Console',
+    );
+    ctrl.dispose();
+  });
 }

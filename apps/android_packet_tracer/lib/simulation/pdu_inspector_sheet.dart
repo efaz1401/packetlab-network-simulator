@@ -1,13 +1,22 @@
 import 'package:flutter/material.dart';
 import 'package:sim_core/sim_core.dart';
 
+import '../state/workspace_controller.dart';
+
 /// 3-tab Packet Tracer-style PDU Inspector (`OSI Model`, conditional `Inbound PDU`,
 /// conditional `Outbound PDU`) with `<< Prev Layer` / `Next Layer >>` navigation
 /// and interactive `Challenge Me` OSI action quiz.
 class PduInspectorSheet extends StatefulWidget {
-  const PduInspectorSheet({super.key, required this.event});
+  const PduInspectorSheet({
+    super.key,
+    required this.event,
+    this.topology,
+    this.deviceDisplayName,
+  });
 
   final FrameEvent event;
+  final Topology? topology;
+  final String? deviceDisplayName;
 
   @override
   State<PduInspectorSheet> createState() => _PduInspectorSheetState();
@@ -42,6 +51,19 @@ class _PduInspectorSheetState extends State<PduInspectorSheet> {
   String _labelForAction(OsiAction action) =>
       _actionLabels.firstWhere((e) => e.$1 == action).$2;
 
+  String get _deviceLabel {
+    final explicit = widget.deviceDisplayName;
+    if (explicit != null && explicit.isNotEmpty) return explicit;
+    final topo = widget.topology;
+    if (topo != null) {
+      return WorkspaceController.friendlyDeviceNameFor(
+        topo,
+        widget.event.atDeviceId,
+      );
+    }
+    return widget.event.atDeviceId;
+  }
+
   @override
   Widget build(BuildContext context) {
     final hasIn = widget.event.inboundFrame != null;
@@ -63,12 +85,12 @@ class _PduInspectorSheetState extends State<PduInspectorSheet> {
         child: Column(
           children: [
             Padding(
-              padding: const EdgeInsets.fromLTRB(16, 10, 8, 4),
+              padding: const EdgeInsets.fromLTRB(16, 4, 8, 4),
               child: Row(
                 children: [
                   Expanded(
                     child: Text(
-                      'PDU Info — ${widget.event.atDeviceId} (${widget.event.protocol.name.toUpperCase()})',
+                      'PDU Info — $_deviceLabel (${widget.event.protocol.name.toUpperCase()})',
                       style: Theme.of(context).textTheme.titleMedium,
                       overflow: TextOverflow.ellipsis,
                     ),
@@ -192,7 +214,7 @@ class _PduInspectorSheetState extends State<PduInspectorSheet> {
                       ),
                   ] else ...[
                     Text(
-                      'Quiz: What action does ${widget.event.atDeviceId} take at Layer ${current.step.layerNumber}?',
+                      'Quiz: What action does $_deviceLabel take at Layer ${current.step.layerNumber}?',
                       style: TextStyle(
                         fontWeight: FontWeight.w600,
                         color: scheme.primary,

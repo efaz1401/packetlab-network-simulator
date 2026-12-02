@@ -149,7 +149,7 @@ class _DeviceConfigSheetState extends State<DeviceConfigSheet> {
               children: [
                 Expanded(
                   child: Text(
-                    '${widget.device.displayName} — Quick Config',
+                    '${WorkspaceController.friendlyNameOf(widget.device)} — Quick Config',
                     style: Theme.of(context).textTheme.titleMedium,
                     overflow: TextOverflow.ellipsis,
                   ),

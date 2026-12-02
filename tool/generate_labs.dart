@@ -107,15 +107,15 @@ class _LabBuilder {
 
 AptDocument _buildBasicLan() {
   final b = _LabBuilder();
-  b.add('generic_pc', 'pc0', name: 'PC0', x: 80, y: 220);
-  b.add('cisco_2960', 'sw0', name: 'SW0', x: 260, y: 120);
-  b.add('generic_pc', 'pc1', name: 'PC1', x: 440, y: 220);
+  b.add('generic_pc', 'pc0', name: 'PC0', x: 80, y: 245);
+  b.add('cisco_2960', 'sw0', name: 'SW0', x: 260, y: 145);
+  b.add('generic_pc', 'pc1', name: 'PC1', x: 440, y: 245);
   b.link('pc0:FastEthernet0', 'sw0:FastEthernet0/1');
   b.link('pc1:FastEthernet0', 'sw0:FastEthernet0/2');
   b.setHostIp('pc0', '192.168.1.10/24');
   b.setHostIp('pc1', '192.168.1.11/24');
   b.ios('sw0', ['en', 'conf t', 'hostname SW0', 'end', 'wr']);
-  b.note('note_1', 150, 30, 'LAN: 192.168.1.0/24\nPC0 .10  <->  PC1 .11');
+  b.note('note_1', 170, 16, 'LAN: 192.168.1.0/24\nPC0 .10  <->  PC1 .11');
   return AptDocument(
     title: '01 — Basic Switched LAN',
     topology: b.topology,
@@ -128,10 +128,10 @@ AptDocument _buildBasicLan() {
 
 AptDocument _buildStaticRouting() {
   final b = _LabBuilder();
-  b.add('generic_pc', 'pc0', name: 'PC0', x: 50, y: 210);
-  b.add('cisco_1941', 'r0', name: 'R0', x: 200, y: 140);
-  b.add('cisco_1941', 'r1', name: 'R1', x: 380, y: 140);
-  b.add('generic_pc', 'pc1', name: 'PC1', x: 520, y: 210);
+  b.add('generic_pc', 'pc0', name: 'PC0', x: 50, y: 225);
+  b.add('cisco_1941', 'r0', name: 'R0', x: 200, y: 155);
+  b.add('cisco_1941', 'r1', name: 'R1', x: 380, y: 155);
+  b.add('generic_pc', 'pc1', name: 'PC1', x: 520, y: 225);
   b.link('pc0:FastEthernet0', 'r0:GigabitEthernet0/0');
   b.link('r0:Serial0/0/0', 'r1:Serial0/0/0', cable: CableType.serialDce);
   b.link('r1:GigabitEthernet0/0', 'pc1:FastEthernet0');
@@ -168,9 +168,9 @@ AptDocument _buildStaticRouting() {
     'end',
     'wr',
   ]);
-  b.note('note_1', 40, 40, 'LAN A: 10.0.1.0/24');
-  b.note('note_2', 230, 40, 'Serial WAN: 10.0.12.0/30 (DCE on R0)');
-  b.note('note_3', 450, 40, 'LAN B: 10.0.2.0/24');
+  b.note('note_1', 10, 22, 'LAN A: 10.0.1.0/24');
+  b.note('note_2', 200, 16, 'Serial WAN: 10.0.12.0/30 (DCE on R0)');
+  b.note('note_3', 415, 22, 'LAN B: 10.0.2.0/24');
   return AptDocument(
     title: '02 — Static Routing over Serial WAN',
     topology: b.topology,
@@ -183,10 +183,10 @@ AptDocument _buildStaticRouting() {
 
 AptDocument _buildRouterOnAStick() {
   final b = _LabBuilder();
-  b.add('cisco_1941', 'r0', name: 'R0', x: 260, y: 60);
-  b.add('cisco_2960', 'sw0', name: 'SW0', x: 260, y: 200);
-  b.add('generic_pc', 'pc1', name: 'PC-Sales', x: 100, y: 330);
-  b.add('generic_pc', 'pc2', name: 'PC-Eng', x: 420, y: 330);
+  b.add('cisco_1941', 'r0', name: 'R0', x: 260, y: 75);
+  b.add('cisco_2960', 'sw0', name: 'SW0', x: 260, y: 215);
+  b.add('generic_pc', 'pc1', name: 'PC-Sales', x: 100, y: 345);
+  b.add('generic_pc', 'pc2', name: 'PC-Eng', x: 420, y: 345);
   b.link('r0:GigabitEthernet0/0', 'sw0:GigabitEthernet0/1');
   b.link('pc1:FastEthernet0', 'sw0:FastEthernet0/1');
   b.link('pc2:FastEthernet0', 'sw0:FastEthernet0/2');
@@ -227,9 +227,9 @@ AptDocument _buildRouterOnAStick() {
     'end',
     'wr',
   ]);
-  b.note('note_1', 40, 220, 'VLAN 10 (SALES)\n10.0.10.0/24');
-  b.note('note_2', 390, 220, 'VLAN 20 (ENG)\n10.0.20.0/24');
-  b.note('note_3', 350, 70, '802.1Q Trunk\nG0/0.10 & G0/0.20');
+  b.note('note_1', 10, 190, 'VLAN 10 (SALES)\n10.0.10.0/24');
+  b.note('note_2', 350, 190, 'VLAN 20 (ENG)\n10.0.20.0/24');
+  b.note('note_3', 340, 48, '802.1Q Trunk\nG0/0.10 & G0/0.20');
   return AptDocument(
     title: '03 — Router-on-a-Stick Inter-VLAN Routing',
     topology: b.topology,
@@ -242,10 +242,10 @@ AptDocument _buildRouterOnAStick() {
 
 AptDocument _buildOspfAndDhcp() {
   final b = _LabBuilder();
-  b.add('generic_pc', 'pc0', name: 'PC-DHCP', x: 50, y: 210);
-  b.add('cisco_1941', 'r0', name: 'R0', x: 200, y: 140);
-  b.add('cisco_1941', 'r1', name: 'R1', x: 380, y: 140);
-  b.add('generic_pc', 'pc1', name: 'PC1', x: 520, y: 210);
+  b.add('generic_pc', 'pc0', name: 'PC-DHCP', x: 50, y: 235);
+  b.add('cisco_1941', 'r0', name: 'R0', x: 200, y: 165);
+  b.add('cisco_1941', 'r1', name: 'R1', x: 380, y: 165);
+  b.add('generic_pc', 'pc1', name: 'PC1', x: 520, y: 235);
   b.link('pc0:FastEthernet0', 'r0:GigabitEthernet0/0');
   b.link('r0:Serial0/0/0', 'r1:Serial0/0/0', cable: CableType.serialDce);
   b.link('r1:GigabitEthernet0/1', 'pc1:FastEthernet0');
@@ -291,9 +291,9 @@ AptDocument _buildOspfAndDhcp() {
     'end',
     'wr',
   ]);
-  b.note('note_1', 40, 40, 'DHCP LAN: 192.168.10.0/24\nPool excludes .1-.9');
-  b.note('note_2', 220, 40, 'OSPF Area 0 Serial WAN\n10.0.12.0/30 (cost 64)');
-  b.note('note_3', 430, 40, 'Remote LAN: 192.168.20.0/24');
+  b.note('note_1', 10, 16, 'DHCP LAN: 192.168.10.0/24\nPool excludes .1-.9');
+  b.note('note_2', 200, 240, 'OSPF Area 0 Serial WAN\n10.0.12.0/30 (cost 64)');
+  b.note('note_3', 395, 24, 'Remote LAN: 192.168.20.0/24');
   return AptDocument(
     title: '04 — OSPF Area 0 & Router DHCP',
     topology: b.topology,
@@ -306,10 +306,10 @@ AptDocument _buildOspfAndDhcp() {
 
 AptDocument _buildStpAndWebDns() {
   final b = _LabBuilder();
-  b.add('generic_pc', 'pc0', name: 'PC0', x: 60, y: 200);
-  b.add('cisco_2960', 'sw0', name: 'SW0-Root', x: 210, y: 120);
-  b.add('cisco_2960', 'sw1', name: 'SW1', x: 370, y: 120);
-  final srv = b.add('generic_server', 'srv0', name: 'Web-DNS', x: 520, y: 200);
+  b.add('generic_pc', 'pc0', name: 'PC0', x: 60, y: 270);
+  b.add('cisco_2960', 'sw0', name: 'SW0-Root', x: 210, y: 190);
+  b.add('cisco_2960', 'sw1', name: 'SW1', x: 370, y: 190);
+  final srv = b.add('generic_server', 'srv0', name: 'Web-DNS', x: 520, y: 270);
   b.link('pc0:FastEthernet0', 'sw0:FastEthernet0/3');
   b.link('sw0:FastEthernet0/1', 'sw1:FastEthernet0/1');
   b.link('sw0:FastEthernet0/2', 'sw1:FastEthernet0/2');
@@ -338,8 +338,8 @@ AptDocument _buildStpAndWebDns() {
     'wr',
   ]);
   b.ios('sw1', ['en', 'conf t', 'hostname SW1', 'end', 'wr']);
-  b.note('note_1', 160, 20, 'Redundant STP Loop (Priority 4096 = Root)\nOne link turns Amber (Altn BLK)');
-  b.note('note_2', 390, 290, 'DNS: web.lab.local -> 192.168.5.5\nHTTP: /index.html');
+  b.note('note_1', 200, 16, 'Redundant STP Loop (Priority 4096 = Root)\nOne link turns Amber (Altn BLK)');
+  b.note('note_2', 360, 336, 'DNS: web.lab.local -> 192.168.5.5\nHTTP: /index.html');
   return AptDocument(
     title: '05 — Redundant STP Loop + DNS & Web Server',
     topology: b.topology,

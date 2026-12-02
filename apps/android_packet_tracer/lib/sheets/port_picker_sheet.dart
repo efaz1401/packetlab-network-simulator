@@ -1,5 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:sim_core/sim_core.dart';
+import 'package:vendor_cisco/vendor_cisco.dart';
+
+import '../state/workspace_controller.dart';
 
 /// Displays compatible physical ports on [device], disabling occupied ports.
 class PortPickerSheet extends StatelessWidget {
@@ -30,7 +33,7 @@ class PortPickerSheet extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Text(
-              'Select Port on ${device.displayName}',
+              'Select Port on ${WorkspaceController.friendlyNameOf(device)}',
               style: Theme.of(context).textTheme.titleMedium,
             ),
             const SizedBox(height: 8),
@@ -49,9 +52,18 @@ class PortPickerSheet extends StatelessWidget {
                     final ref = PortRef(device.id, port.name);
                     final existing = topology.linkAt(ref);
                     final occupied = existing != null;
-                    final peerText = occupied
-                        ? 'In use (${existing.otherEnd(ref)})'
-                        : port.media.name.toUpperCase();
+                    final String peerText;
+                    if (occupied) {
+                      final other = existing.otherEnd(ref);
+                      final peerName = WorkspaceController.friendlyDeviceNameFor(
+                        topology,
+                        other.deviceId,
+                      );
+                      final peerPort = CiscoInterfaceParser.abbreviate(other.port);
+                      peerText = 'In use ($peerName:$peerPort)';
+                    } else {
+                      peerText = port.media.name.toUpperCase();
+                    }
 
                     return ListTile(
                       enabled: !occupied,

@@ -10,7 +10,7 @@
       "modelId": "generic_pc",
       "displayName": "PC0",
       "x": 50.0,
-      "y": 210.0,
+      "y": 225.0,
       "poweredOn": true,
       "config": {
         "hostname": "PC0",
@@ -53,7 +53,7 @@
       "modelId": "cisco_1941",
       "displayName": "R0",
       "x": 200.0,
-      "y": 140.0,
+      "y": 155.0,
       "poweredOn": true,
       "config": {
         "hostname": "R0",
@@ -172,7 +172,7 @@
       "modelId": "cisco_1941",
       "displayName": "R1",
       "x": 380.0,
-      "y": 140.0,
+      "y": 155.0,
       "poweredOn": true,
       "config": {
         "hostname": "R1",
@@ -289,7 +289,7 @@
       "modelId": "generic_pc",
       "displayName": "PC1",
       "x": 520.0,
-      "y": 210.0,
+      "y": 225.0,
       "poweredOn": true,
       "config": {
         "hostname": "PC1",
@@ -351,22 +351,22 @@
   "notes": [
     {
       "id": "note_1",
-      "x": 40.0,
-      "y": 40.0,
+      "x": 10.0,
+      "y": 22.0,
       "text": "LAN A: 10.0.1.0/24",
       "colorHex": "#FFF59D"
     },
     {
       "id": "note_2",
-      "x": 230.0,
-      "y": 40.0,
+      "x": 200.0,
+      "y": 16.0,
       "text": "Serial WAN: 10.0.12.0/30 (DCE on R0)",
       "colorHex": "#FFF59D"
     },
     {
       "id": "note_3",
-      "x": 450.0,
-      "y": 40.0,
+      "x": 415.0,
+      "y": 22.0,
       "text": "LAN B: 10.0.2.0/24",
       "colorHex": "#FFF59D"
     }

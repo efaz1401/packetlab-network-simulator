@@ -1,4 +1,5 @@
 import 'package:android_packet_tracer/simulation/pdu_inspector_sheet.dart';
+import 'package:android_packet_tracer/state/workspace_controller.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sim_core/sim_core.dart';
@@ -105,6 +106,53 @@ void main() {
       expect(find.text('192.168.1.10'), findsOneWidget);
       expect(find.text('192.168.1.11'), findsOneWidget);
       expect(find.text('128'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'displays friendly hostname from topology in header and Challenge Me quiz',
+    (tester) async {
+      final ctrl = WorkspaceController(startTicker: false);
+      final sw0 = ctrl.addDeviceFromTemplate(
+        'cisco',
+        'cisco_2960',
+        const Offset(100, 100),
+      );
+      ctrl.terminalFor(sw0.id).pasteLines('en\nconf t\nhostname SW0-Root\nend');
+
+      final evt = FrameEvent(
+        id: 'e3',
+        timestampMs: 10,
+        protocol: ProtocolType.arp,
+        lastDeviceId: 'pc0',
+        atDeviceId: sw0.id,
+        ingressPortName: 'FastEthernet0/1',
+        outLayers: const [
+          OsiLayerStep(
+            layerNumber: 2,
+            summary: 'Ethernet II Header',
+            details: ['Forwards ARP broadcast'],
+            action: OsiAction.transfer,
+          ),
+        ],
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: PduInspectorSheet(event: evt, topology: ctrl.topology),
+          ),
+        ),
+      );
+
+      expect(find.text('PDU Info — SW0-Root (ARP)'), findsOneWidget);
+      await tester.tap(find.text('Challenge Me'));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Quiz: What action does SW0-Root take at Layer 2?'),
+        findsOneWidget,
+      );
+      ctrl.dispose();
     },
   );
 }

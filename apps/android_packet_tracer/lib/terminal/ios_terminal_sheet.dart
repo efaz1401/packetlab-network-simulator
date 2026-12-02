@@ -208,7 +208,7 @@ class _IosTerminalSheetState extends State<IosTerminalSheet> {
                           const SizedBox(width: 8),
                           Expanded(
                             child: Text(
-                              '${widget.device.displayName} — IOS CLI',
+                              '${WorkspaceController.friendlyNameOf(widget.device)} — IOS CLI',
                               style: const TextStyle(
                                 color: Colors.white,
                                 fontWeight: FontWeight.w600,

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:sim_core/sim_core.dart';
+import 'package:vendor_cisco/vendor_cisco.dart';
 
 import '../state/workspace_controller.dart';
 
@@ -45,7 +46,7 @@ class EventListDrawer extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Padding(
-                padding: const EdgeInsets.fromLTRB(16, 12, 8, 6),
+                padding: const EdgeInsets.fromLTRB(16, 4, 8, 4),
                 child: Row(
                   children: [
                     Expanded(
@@ -56,12 +57,30 @@ class EventListDrawer extends StatelessWidget {
                       ),
                     ),
                     TextButton(
+                      style: TextButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                        padding: const EdgeInsets.symmetric(horizontal: 6),
+                        minimumSize: Size.zero,
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      ),
                       onPressed: () => controller.setAllProtocolFilters(true),
                       child: const Text('Show All'),
                     ),
                     TextButton(
+                      style: TextButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                        padding: const EdgeInsets.symmetric(horizontal: 6),
+                        minimumSize: Size.zero,
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      ),
                       onPressed: () => controller.setAllProtocolFilters(false),
                       child: const Text('None'),
+                    ),
+                    IconButton(
+                      tooltip: 'Close Event List',
+                      visualDensity: VisualDensity.compact,
+                      icon: const Icon(Icons.close),
+                      onPressed: () => Navigator.of(context).maybePop(),
                     ),
                   ],
                 ),
@@ -147,7 +166,7 @@ class EventListDrawer extends StatelessWidget {
                                 },
                               ),
                               label: Text(
-                                '${pdu.sourceDeviceId} -> ${pdu.destDeviceId} (${pdu.status.name})',
+                                '${controller.friendlyDeviceName(pdu.sourceDeviceId)} -> ${controller.friendlyDeviceName(pdu.destDeviceId)} (${pdu.status.name})',
                                 style: const TextStyle(fontSize: 11),
                               ),
                             ),
@@ -217,6 +236,31 @@ class EventListDrawer extends StatelessWidget {
                               engine.cursorIndex >= 0 &&
                               engine.cursorIndex < engine.historyLog.length &&
                               engine.historyLog[engine.cursorIndex].id == ev.id;
+                          final fromName = ev.lastDeviceId == null
+                              ? '--'
+                              : controller.friendlyDeviceName(ev.lastDeviceId!);
+                          final atName = controller.friendlyDeviceName(
+                            ev.atDeviceId,
+                          );
+                          final portLabel = ev.ingressPortName != null
+                              ? CiscoInterfaceParser.abbreviate(
+                                  ev.ingressPortName!,
+                                )
+                              : (ev.egressPortNames.isNotEmpty
+                                    ? CiscoInterfaceParser.abbreviate(
+                                        ev.egressPortNames.first,
+                                      )
+                                    : null);
+                          final packetSummary =
+                              ev.outboundFrame?.payload.shortSummary ??
+                              ev.inboundFrame?.payload.shortSummary;
+                          final subtitleText = [
+                            if (portLabel != null && portLabel.isNotEmpty)
+                              portLabel,
+                            if (packetSummary != null &&
+                                packetSummary.isNotEmpty)
+                              packetSummary,
+                          ].join(' • ');
                           return InkWell(
                             onTap: () => onInspectEvent(ev),
                             child: Container(
@@ -242,16 +286,40 @@ class EventListDrawer extends StatelessWidget {
                                     ),
                                   ),
                                   Expanded(
-                                    child: Text(
-                                      '${ev.lastDeviceId ?? '--'} -> ${ev.atDeviceId}'
-                                      '${ev.dropped ? ' [DROP]' : ''}',
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                        fontSize: 12,
-                                        color: ev.dropped ? scheme.error : null,
-                                      ),
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Text(
+                                          '$fromName -> $atName'
+                                          '${ev.dropped ? ' [DROP]' : ''}',
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            fontSize: 12,
+                                            color: ev.dropped
+                                                ? scheme.error
+                                                : null,
+                                          ),
+                                        ),
+                                        if (subtitleText.isNotEmpty)
+                                          Text(
+                                            subtitleText,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: Theme.of(context)
+                                                .textTheme
+                                                .bodySmall
+                                                ?.copyWith(
+                                                  fontSize: 11,
+                                                  color:
+                                                      scheme.onSurfaceVariant,
+                                                ),
+                                          ),
+                                      ],
                                     ),
                                   ),
+                                  const SizedBox(width: 6),
                                   SizedBox(
                                     width: 58,
                                     child: Text(

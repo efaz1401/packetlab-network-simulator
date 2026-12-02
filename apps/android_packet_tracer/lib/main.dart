@@ -274,13 +274,14 @@ class _WorkspaceScreenState extends State<WorkspaceScreen>
   }
 
   void _handleDeleteDevice(DeviceNode dev) {
+    final name = WorkspaceController.friendlyNameOf(dev);
     _controller.deleteDeviceWithUndo(dev.id);
     ScaffoldMessenger.of(context)
       ..clearSnackBars()
       ..showSnackBar(
         SnackBar(
           behavior: SnackBarBehavior.floating,
-          content: Text('Deleted ${dev.displayName}'),
+          content: Text('Deleted $name'),
           action: SnackBarAction(
             label: 'Undo',
             onPressed: _controller.undoLastDelete,
@@ -349,11 +350,12 @@ class _WorkspaceScreenState extends State<WorkspaceScreen>
 
   void _handleSimplePduTap(DeviceNode device) {
     final srcId = _controller.pendingPduSourceId;
+    final devName = WorkspaceController.friendlyNameOf(device);
     if (srcId == null) {
       _controller.pendingPduSourceId = device.id;
       _controller.selectDevice(device.id);
       _showMessage(
-        'Simple PDU source: ${device.displayName}. Tap destination device.',
+        'Simple PDU source: $devName. Tap destination device.',
       );
       return;
     }
@@ -362,7 +364,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen>
     if (err != null) {
       _showMessage(err);
     } else {
-      _showMessage('Simple PDU sent to ${device.displayName}.');
+      _showMessage('Simple PDU sent to $devName.');
     }
   }
 
@@ -388,7 +390,10 @@ class _WorkspaceScreenState extends State<WorkspaceScreen>
     await _showAppBottomSheet<void>(
       builder: (_) => FractionallySizedBox(
         heightFactor: 0.85,
-        child: PduInspectorSheet(event: event),
+        child: PduInspectorSheet(
+          event: event,
+          topology: _controller.topology,
+        ),
       ),
     );
   }

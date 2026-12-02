@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:sim_core/sim_core.dart';
 
+import '../state/workspace_controller.dart';
+
 /// Quick sheet shown when tapping a cable line on the canvas.
 class CableInspectSheet extends StatelessWidget {
   const CableInspectSheet({
@@ -18,8 +20,15 @@ class CableInspectSheet extends StatelessWidget {
   Widget build(BuildContext context) {
     final lightA = topology.linkLight(link.a);
     final lightB = topology.linkLight(link.b);
-    final devAName = topology.devices[link.a.deviceId]?.displayName ?? link.a.deviceId;
-    final devBName = topology.devices[link.b.deviceId]?.displayName ?? link.b.deviceId;
+    final devAName = WorkspaceController.friendlyDeviceNameFor(
+      topology,
+      link.a.deviceId,
+    );
+    final devBName = WorkspaceController.friendlyDeviceNameFor(
+      topology,
+      link.b.deviceId,
+    );
+    final cableLabel = WorkspaceController.friendlyCableName(link.cable);
     return SafeArea(
       child: Padding(
         padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
@@ -28,7 +37,7 @@ class CableInspectSheet extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Text(
-              'Cable Details (${link.cable.name})',
+              'Cable Details ($cableLabel)',
               style: Theme.of(context).textTheme.titleMedium,
             ),
             const SizedBox(height: 12),

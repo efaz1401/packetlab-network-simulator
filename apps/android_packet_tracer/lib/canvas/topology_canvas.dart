@@ -49,9 +49,31 @@ class TopologyCanvas extends StatefulWidget {
   State<TopologyCanvas> createState() => _TopologyCanvasState();
 }
 
+typedef _LinkSegment = ({Offset p1, Offset p2, Offset labelOffset});
+
 class _TopologyCanvasState extends State<TopologyCanvas> {
   final TransformationController _transform = TransformationController();
   bool _draggingItem = false;
+  int _lastFitGen = -1;
+  bool _hasFittedInitial = false;
+  bool _fitScheduled = false;
+  Size _pendingViewportSize = Size.zero;
+  double _pendingMaxAutoScale = 1.25;
+
+  @override
+  void initState() {
+    super.initState();
+    _lastFitGen = widget.controller.viewportFitGeneration;
+  }
+
+  @override
+  void didUpdateWidget(TopologyCanvas oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.controller, widget.controller)) {
+      _lastFitGen = -1;
+      _hasFittedInitial = false;
+    }
+  }
 
   @override
   void dispose() {
@@ -62,6 +84,80 @@ class _TopologyCanvasState extends State<TopologyCanvas> {
   double get _scale {
     final s = _transform.value.getMaxScaleOnAxis();
     return s <= 0 ? 1.0 : s;
+  }
+
+  void _scheduleFit(Size viewportSize, {required double maxAutoScale}) {
+    _pendingViewportSize = viewportSize;
+    _pendingMaxAutoScale = maxAutoScale;
+    if (_fitScheduled) return;
+    _fitScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _fitScheduled = false;
+      if (!mounted) return;
+      _fitToTopology(_pendingViewportSize, maxAutoScale: _pendingMaxAutoScale);
+    });
+  }
+
+  void _fitToTopology(Size viewportSize, {double maxAutoScale = 1.25}) {
+    final topo = widget.controller.topology;
+    if (topo.devices.isEmpty && topo.notes.isEmpty) {
+      _transform.value = Matrix4.identity();
+      return;
+    }
+    if (viewportSize.width <= 0 || viewportSize.height <= 0) return;
+
+    var minX = double.infinity;
+    var minY = double.infinity;
+    var maxX = double.negativeInfinity;
+    var maxY = double.negativeInfinity;
+
+    for (final dev in topo.devices.values) {
+      minX = math.min(minX, dev.x - 50.0);
+      maxX = math.max(maxX, dev.x + 50.0);
+      minY = math.min(minY, dev.y - 45.0);
+      maxY = math.max(maxY, dev.y + 45.0);
+    }
+    for (final note in topo.notes) {
+      minX = math.min(minX, note.x);
+      maxX = math.max(maxX, note.x + 185.0);
+      minY = math.min(minY, note.y);
+      maxY = math.max(maxY, note.y + 90.0);
+    }
+
+    final boxW = math.max(1.0, maxX - minX);
+    final boxH = math.max(1.0, maxY - minY);
+    final availW = math.max(40.0, viewportSize.width - 48.0);
+    final availH = math.max(40.0, viewportSize.height - 48.0);
+    final scale = math.min(availW / boxW, availH / boxH).clamp(0.45, maxAutoScale);
+
+    final centerX = (minX + maxX) / 2.0;
+    final centerY = (minY + maxY) / 2.0;
+    final tx = viewportSize.width / 2.0 - scale * centerX;
+    final ty = viewportSize.height / 2.0 - scale * centerY;
+
+    _transform.value = Matrix4.identity()
+      ..setEntry(0, 0, scale)
+      ..setEntry(1, 1, scale)
+      ..setEntry(0, 3, tx)
+      ..setEntry(1, 3, ty);
+  }
+
+  void _zoomBy(double factor, Size viewportSize) {
+    final currentScale = _scale;
+    final nextScale = (currentScale * factor).clamp(0.4, 2.5);
+    if ((nextScale - currentScale).abs() < 0.001) return;
+    final ratio = nextScale / currentScale;
+    final cx = viewportSize.width / 2.0;
+    final cy = viewportSize.height / 2.0;
+    final tx = _transform.value.storage[12];
+    final ty = _transform.value.storage[13];
+    final nextTx = cx + ratio * (tx - cx);
+    final nextTy = cy + ratio * (ty - cy);
+    _transform.value = Matrix4.identity()
+      ..setEntry(0, 0, nextScale)
+      ..setEntry(1, 1, nextScale)
+      ..setEntry(0, 3, nextTx)
+      ..setEntry(1, 3, nextTy);
   }
 
   void _handleBackgroundTap(TapUpDetails details) {
@@ -91,7 +187,7 @@ class _TopologyCanvasState extends State<TopologyCanvas> {
     for (final link in topology.links.values) {
       final seg = segments[link.id];
       if (seg == null) continue;
-      final d = _pointToSegmentDistance(point, seg.$1, seg.$2);
+      final d = _pointToSegmentDistance(point, seg.p1, seg.p2);
       if (d <= bestDist) {
         bestDist = d;
         closest = link;
@@ -100,9 +196,9 @@ class _TopologyCanvasState extends State<TopologyCanvas> {
     return closest;
   }
 
-  /// Computes visual/hit-test endpoints `(p1, p2)` for every link, applying a
-  /// perpendicular offset when multiple parallel cables connect the same pair.
-  static Map<String, (Offset, Offset)> _computeLinkSegments(Topology topology) {
+  /// Computes visual/hit-test endpoints and outer-normal port label offsets
+  /// for every link, applying perpendicular separation for parallel cables.
+  static Map<String, _LinkSegment> _computeLinkSegments(Topology topology) {
     final groups = <(String, String), List<Link>>{};
     for (final link in topology.links.values) {
       final a = link.a.deviceId;
@@ -110,7 +206,7 @@ class _TopologyCanvasState extends State<TopologyCanvas> {
       final key = a.compareTo(b) <= 0 ? (a, b) : (b, a);
       groups.putIfAbsent(key, () => <Link>[]).add(link);
     }
-    final result = <String, (Offset, Offset)>{};
+    final result = <String, _LinkSegment>{};
     for (final entry in groups.entries) {
       final group = entry.value..sort((x, y) => x.id.compareTo(y.id));
       final firstDev = topology.devices[entry.key.$1];
@@ -119,18 +215,33 @@ class _TopologyCanvasState extends State<TopologyCanvas> {
       final dir = Offset(secondDev.x - firstDev.x, secondDev.y - firstDev.y);
       final len = dir.distance == 0 ? 1.0 : dir.distance;
       final unitPerp = Offset(-dir.dy / len, dir.dx / len);
+      final upwardPerp =
+          (unitPerp.dy > 0 || (unitPerp.dy == 0 && unitPerp.dx > 0))
+          ? -unitPerp
+          : unitPerp;
 
       for (var i = 0; i < group.length; i++) {
         final link = group[i];
         final aDev = topology.devices[link.a.deviceId];
         final bDev = topology.devices[link.b.deviceId];
         if (aDev == null || bDev == null) continue;
+        final step = i - (group.length - 1) / 2.0;
         final shift = group.length == 1
             ? Offset.zero
-            : unitPerp * ((i - (group.length - 1) / 2.0) * 20.0);
+            : unitPerp * (step * 20.0);
+        final Offset normalDir;
+        if (group.length == 1 || step == 0) {
+          normalDir = upwardPerp;
+        } else if (step < 0) {
+          normalDir = -unitPerp;
+        } else {
+          normalDir = unitPerp;
+        }
+        final labelDist = normalDir.dy.abs() < 0.25 ? 20.0 : 14.0;
         result[link.id] = (
-          Offset(aDev.x, aDev.y) + shift,
-          Offset(bDev.x, bDev.y) + shift,
+          p1: Offset(aDev.x, aDev.y) + shift,
+          p2: Offset(bDev.x, bDev.y) + shift,
+          labelOffset: normalDir * labelDist,
         );
       }
     }
@@ -158,155 +269,256 @@ class _TopologyCanvasState extends State<TopologyCanvas> {
             ? null
             : topo.devices[ctrl.selectedDeviceId!];
 
-        return Stack(
-          children: [
-            InteractiveViewer(
-              transformationController: _transform,
-              constrained: false,
-              panEnabled: !_draggingItem,
-              boundaryMargin: const EdgeInsets.all(200),
-              minScale: 0.4,
-              maxScale: 2.5,
-              child: SizedBox(
-                width: TopologyCanvas.canvasWidth,
-                height: TopologyCanvas.canvasHeight,
-                child: Stack(
-                  clipBehavior: Clip.none,
-                  children: [
-                    // Grid + cable lines + link lights + port labels
-                    Positioned.fill(
-                      child: GestureDetector(
-                        behavior: HitTestBehavior.opaque,
-                        onTapUp: _handleBackgroundTap,
-                        child: CustomPaint(
-                          painter: _TopologyLinksPainter(
-                            topology: topo,
-                            showPortLabels: ctrl.showPortLabels,
-                            colorScheme: Theme.of(context).colorScheme,
-                            revision: ctrl.paintRevision,
+        return LayoutBuilder(
+          builder: (context, constraints) {
+            final viewportSize = Size(
+              constraints.maxWidth,
+              constraints.maxHeight,
+            );
+            final hasContent =
+                topo.devices.isNotEmpty || topo.notes.isNotEmpty;
+            if (!hasContent) {
+              _hasFittedInitial = false;
+            }
+            final genChanged = ctrl.viewportFitGeneration != _lastFitGen;
+            if (genChanged || (!_hasFittedInitial && hasContent)) {
+              _lastFitGen = ctrl.viewportFitGeneration;
+              if (hasContent) {
+                _hasFittedInitial = true;
+              }
+              final singlePlacedDevice =
+                  !genChanged &&
+                  ctrl.viewportFitGeneration == 0 &&
+                  topo.devices.length == 1 &&
+                  topo.notes.isEmpty;
+              _scheduleFit(
+                viewportSize,
+                maxAutoScale: singlePlacedDevice ? 1.0 : 1.25,
+              );
+            }
+
+            final start = ctrl.pendingWireStart;
+
+            return Stack(
+              children: [
+                InteractiveViewer(
+                  transformationController: _transform,
+                  constrained: false,
+                  panEnabled: !_draggingItem,
+                  boundaryMargin: const EdgeInsets.all(600),
+                  minScale: 0.4,
+                  maxScale: 2.5,
+                  child: SizedBox(
+                    width: TopologyCanvas.canvasWidth,
+                    height: TopologyCanvas.canvasHeight,
+                    child: Stack(
+                      clipBehavior: Clip.none,
+                      children: [
+                        // Grid + cable lines + link lights + port labels
+                        Positioned.fill(
+                          child: GestureDetector(
+                            behavior: HitTestBehavior.opaque,
+                            onTapUp: _handleBackgroundTap,
+                            child: CustomPaint(
+                              painter: _TopologyLinksPainter(
+                                topology: topo,
+                                showPortLabels: ctrl.showPortLabels,
+                                colorScheme: Theme.of(context).colorScheme,
+                                revision: ctrl.paintRevision,
+                              ),
+                            ),
                           ),
                         ),
-                      ),
+                        // Movable notes
+                        for (final note in topo.notes)
+                          Positioned(
+                            left: note.x,
+                            top: note.y,
+                            child: _CanvasNotePill(
+                              note: note,
+                              onDrag: (delta) => ctrl.moveNote(
+                                note.id,
+                                Offset(
+                                  note.x + delta.dx / _scale,
+                                  note.y + delta.dy / _scale,
+                                ),
+                              ),
+                              onTap: () => widget.onTapNote?.call(note),
+                            ),
+                          ),
+                        // Draggable device nodes
+                        for (final dev in topo.devices.values)
+                          Positioned(
+                            left: dev.x - TopologyCanvas.nodeWidth / 2,
+                            top: dev.y - TopologyCanvas.nodeHeight / 2,
+                            child: _DeviceNodeWidget(
+                              key: ValueKey('device_node_${dev.id}'),
+                              device: dev,
+                              selected: ctrl.selectedDeviceId == dev.id,
+                              isWireSource:
+                                  ctrl.pendingWireStart?.deviceId == dev.id,
+                              getScale: () => _scale,
+                              onTap: () => _handleDeviceTap(dev),
+                              onDragActiveChanged: (active) {
+                                if (_draggingItem != active) {
+                                  setState(() => _draggingItem = active);
+                                }
+                              },
+                              onMoveTo: (nextPos) => ctrl.moveDevice(
+                                dev.id,
+                                Offset(
+                                  nextPos.dx.clamp(
+                                    40,
+                                    TopologyCanvas.canvasWidth - 40,
+                                  ),
+                                  nextPos.dy.clamp(
+                                    40,
+                                    TopologyCanvas.canvasHeight - 40,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        if (widget.overlay != null)
+                          Positioned.fill(child: widget.overlay!),
+                      ],
                     ),
-                    // Movable notes
-                    for (final note in topo.notes)
-                      Positioned(
-                        left: note.x,
-                        top: note.y,
-                        child: _CanvasNotePill(
-                          note: note,
-                          onDrag: (delta) => ctrl.moveNote(
-                            note.id,
-                            Offset(
-                              note.x + delta.dx / _scale,
-                              note.y + delta.dy / _scale,
-                            ),
-                          ),
-                          onTap: () => widget.onTapNote?.call(note),
-                        ),
-                      ),
-                    // Draggable device nodes
-                    for (final dev in topo.devices.values)
-                      Positioned(
-                        left: dev.x - TopologyCanvas.nodeWidth / 2,
-                        top: dev.y - TopologyCanvas.nodeHeight / 2,
-                        child: _DeviceNodeWidget(
-                          key: ValueKey('device_node_${dev.id}'),
-                          device: dev,
-                          selected: ctrl.selectedDeviceId == dev.id,
-                          isWireSource: ctrl.pendingWireStart?.deviceId == dev.id,
-                          scale: _scale,
-                          onTap: () => _handleDeviceTap(dev),
-                          onDragActiveChanged: (active) {
-                            if (_draggingItem != active) {
-                              setState(() => _draggingItem = active);
-                            }
-                          },
-                          onMoveTo: (nextPos) => ctrl.moveDevice(
-                            dev.id,
-                            Offset(
-                              nextPos.dx.clamp(
-                                40,
-                                TopologyCanvas.canvasWidth - 40,
-                              ),
-                              nextPos.dy.clamp(
-                                40,
-                                TopologyCanvas.canvasHeight - 40,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    if (widget.overlay != null) Positioned.fill(child: widget.overlay!),
-                  ],
+                  ),
                 ),
-              ),
-            ),
-            // Wiring prompt chip when first end is selected
-            if (ctrl.pendingWireStart != null)
-              Positioned(
-                top: 12,
-                left: 12,
-                right: 12,
-                child: Center(
-                  child: Material(
-                    elevation: 3,
-                    borderRadius: BorderRadius.circular(24),
-                    color: Theme.of(context).colorScheme.primaryContainer,
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                // Compact top-right Zoom Mini-Bar
+                if (topo.devices.isNotEmpty)
+                  Positioned(
+                    top: 10,
+                    right: 10,
+                    child: Material(
+                      elevation: 2,
+                      color: Theme.of(context)
+                          .colorScheme
+                          .surfaceContainerHigh
+                          .withValues(alpha: 0.90),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(20),
+                        side: BorderSide(
+                          color: Theme.of(context)
+                              .colorScheme
+                              .outlineVariant
+                              .withValues(alpha: 0.7),
+                        ),
+                      ),
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          const Icon(Icons.cable, size: 18),
-                          const SizedBox(width: 8),
-                          Flexible(
-                            child: Text(
-                              'Connecting from ${ctrl.pendingWireStart} — tap target device',
-                              overflow: TextOverflow.ellipsis,
+                          IconButton(
+                            tooltip: 'Zoom Out',
+                            visualDensity: VisualDensity.compact,
+                            constraints: const BoxConstraints(
+                              minWidth: 36,
+                              minHeight: 36,
                             ),
+                            padding: EdgeInsets.zero,
+                            iconSize: 18,
+                            icon: const Icon(Icons.remove),
+                            onPressed: () => _zoomBy(0.8, viewportSize),
                           ),
-                          const SizedBox(width: 8),
-                          InkWell(
-                            onTap: () => ctrl.setActiveTool(WorkspaceTool.select),
-                            child: const Icon(Icons.close, size: 18),
+                          IconButton(
+                            tooltip: 'Fit to Screen',
+                            visualDensity: VisualDensity.compact,
+                            constraints: const BoxConstraints(
+                              minWidth: 36,
+                              minHeight: 36,
+                            ),
+                            padding: EdgeInsets.zero,
+                            iconSize: 18,
+                            icon: const Icon(Icons.fit_screen_outlined),
+                            onPressed: ctrl.requestFitToScreen,
+                          ),
+                          IconButton(
+                            tooltip: 'Zoom In',
+                            visualDensity: VisualDensity.compact,
+                            constraints: const BoxConstraints(
+                              minWidth: 36,
+                              minHeight: 36,
+                            ),
+                            padding: EdgeInsets.zero,
+                            iconSize: 18,
+                            icon: const Icon(Icons.add),
+                            onPressed: () => _zoomBy(1.25, viewportSize),
                           ),
                         ],
                       ),
                     ),
                   ),
-                ),
-              ),
-            // Contextual floating action pill for selected device
-            if (selected != null && ctrl.pendingWireStart == null)
-              Positioned(
-                bottom: 12,
-                left: 8,
-                right: 8,
-                child: Center(
-                  child: _DeviceActionPill(
-                    device: selected,
-                    onCli: () => widget.onOpenCli(selected),
-                    onDesktop: () => widget.onOpenDesktop(selected),
-                    onWire: () => widget.onStartWire(selected),
-                    onConfig: widget.onOpenConfig == null
-                        ? null
-                        : () => widget.onOpenConfig!(selected),
-                    onTables: widget.onOpenTables == null
-                        ? null
-                        : () => widget.onOpenTables!(selected),
-                    onDelete: () {
-                      if (widget.onDeleteDevice != null) {
-                        widget.onDeleteDevice!(selected);
-                      } else {
-                        ctrl.deleteDeviceWithUndo(selected.id);
-                      }
-                    },
-                    onDismiss: () => ctrl.selectDevice(null),
+                // Wiring prompt chip when first end is selected
+                if (start != null)
+                  Positioned(
+                    top: topo.devices.isNotEmpty ? 54 : 12,
+                    left: 12,
+                    right: 12,
+                    child: Center(
+                      child: Material(
+                        elevation: 3,
+                        borderRadius: BorderRadius.circular(24),
+                        color: Theme.of(context).colorScheme.primaryContainer,
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 8,
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(Icons.cable, size: 18),
+                              const SizedBox(width: 8),
+                              Flexible(
+                                child: Text(
+                                  'Connecting from ${ctrl.friendlyDeviceName(start.deviceId)}:${CiscoInterfaceParser.abbreviate(start.port)} — tap target device',
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              InkWell(
+                                onTap: () =>
+                                    ctrl.setActiveTool(WorkspaceTool.select),
+                                child: const Icon(Icons.close, size: 18),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
                   ),
-                ),
-              ),
-          ],
+                // Contextual floating action pill for selected device
+                if (selected != null && start == null)
+                  Positioned(
+                    bottom: 12,
+                    left: 8,
+                    right: 8,
+                    child: Center(
+                      child: _DeviceActionPill(
+                        device: selected,
+                        onCli: () => widget.onOpenCli(selected),
+                        onDesktop: () => widget.onOpenDesktop(selected),
+                        onWire: () => widget.onStartWire(selected),
+                        onConfig: widget.onOpenConfig == null
+                            ? null
+                            : () => widget.onOpenConfig!(selected),
+                        onTables: widget.onOpenTables == null
+                            ? null
+                            : () => widget.onOpenTables!(selected),
+                        onDelete: () {
+                          if (widget.onDeleteDevice != null) {
+                            widget.onDeleteDevice!(selected);
+                          } else {
+                            ctrl.deleteDeviceWithUndo(selected.id);
+                          }
+                        },
+                        onDismiss: () => ctrl.selectDevice(null),
+                      ),
+                    ),
+                  ),
+              ],
+            );
+          },
         );
       },
     );
@@ -340,7 +552,7 @@ class _DeviceNodeWidget extends StatefulWidget {
     required this.device,
     required this.selected,
     required this.isWireSource,
-    required this.scale,
+    required this.getScale,
     required this.onTap,
     required this.onDragActiveChanged,
     required this.onMoveTo,
@@ -349,7 +561,7 @@ class _DeviceNodeWidget extends StatefulWidget {
   final DeviceNode device;
   final bool selected;
   final bool isWireSource;
-  final double scale;
+  final double Function() getScale;
   final VoidCallback onTap;
   final void Function(bool active) onDragActiveChanged;
   final void Function(Offset pos) onMoveTo;
@@ -380,7 +592,7 @@ class _DeviceNodeWidgetState extends State<_DeviceNodeWidget> {
       onPanStart: (_) => widget.onDragActiveChanged(true),
       onPanUpdate: (d) {
         if (_downGlobal != null && _startNodePos != null) {
-          final totalDelta = (d.globalPosition - _downGlobal!) / widget.scale;
+          final totalDelta = (d.globalPosition - _downGlobal!) / widget.getScale();
           widget.onMoveTo(_startNodePos! + totalDelta);
         }
       },
@@ -416,10 +628,7 @@ class _DeviceNodeWidgetState extends State<_DeviceNodeWidget> {
             const SizedBox(height: 2),
             Flexible(
               child: Text(
-                widget.device.config.hostname !=
-                        widget.device.factoryConfig.hostname
-                    ? widget.device.config.hostname
-                    : widget.device.displayName,
+                WorkspaceController.friendlyNameOf(widget.device),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: Theme.of(context).textTheme.labelSmall?.copyWith(
@@ -447,6 +656,12 @@ class _CanvasNotePill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final fillColor = isDark ? const Color(0xFF3A3316) : const Color(0xFFFFF59D);
+    final borderColor =
+        isDark ? const Color(0xFFC9A227) : const Color(0xFFFBC02D);
+    final textColor = isDark ? const Color(0xFFFFF5CC) : Colors.black87;
+
     return GestureDetector(
       onTap: onTap,
       onPanUpdate: (d) => onDrag(d.delta),
@@ -454,9 +669,9 @@ class _CanvasNotePill extends StatelessWidget {
         constraints: const BoxConstraints(maxWidth: 180),
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
         decoration: BoxDecoration(
-          color: const Color(0xFFFFF59D),
+          color: fillColor,
           borderRadius: BorderRadius.circular(8),
-          border: Border.all(color: const Color(0xFFFBC02D)),
+          border: Border.all(color: borderColor),
           boxShadow: const [
             BoxShadow(
               color: Colors.black12,
@@ -467,7 +682,7 @@ class _CanvasNotePill extends StatelessWidget {
         ),
         child: Text(
           note.text,
-          style: const TextStyle(fontSize: 12, color: Colors.black87),
+          style: TextStyle(fontSize: 12, color: textColor),
         ),
       ),
     );
@@ -550,7 +765,7 @@ class _DeviceActionPill extends StatelessWidget {
                     children: [
                       Expanded(
                         child: Text(
-                          device.displayName,
+                          WorkspaceController.friendlyNameOf(device),
                           style: Theme.of(context).textTheme.labelLarge,
                           overflow: TextOverflow.ellipsis,
                         ),
@@ -617,7 +832,7 @@ class _DeviceActionPill extends StatelessWidget {
                   Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 8),
                     child: Text(
-                      device.displayName,
+                      WorkspaceController.friendlyNameOf(device),
                       style: Theme.of(context).textTheme.labelLarge,
                     ),
                   ),
@@ -683,8 +898,8 @@ class _TopologyLinksPainter extends CustomPainter {
     for (final link in topology.links.values) {
       final seg = segments[link.id];
       if (seg == null) continue;
-      final p1 = seg.$1;
-      final p2 = seg.$2;
+      final p1 = seg.p1;
+      final p2 = seg.p2;
 
       _drawCable(canvas, p1, p2, link.cable);
       _drawLinkLight(
@@ -701,12 +916,12 @@ class _TopologyLinksPainter extends CustomPainter {
       if (showPortLabels) {
         _drawPortLabel(
           canvas,
-          Offset.lerp(p1, p2, 0.24)! + const Offset(0, -14),
+          Offset.lerp(p1, p2, 0.24)! + seg.labelOffset,
           CiscoInterfaceParser.abbreviate(link.a.port),
         );
         _drawPortLabel(
           canvas,
-          Offset.lerp(p1, p2, 0.76)! + const Offset(0, -14),
+          Offset.lerp(p1, p2, 0.76)! + seg.labelOffset,
           CiscoInterfaceParser.abbreviate(link.b.port),
         );
       }

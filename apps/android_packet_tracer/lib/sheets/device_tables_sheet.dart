@@ -57,7 +57,7 @@ class DeviceTablesSheet extends StatelessWidget {
                     children: [
                       Expanded(
                         child: Text(
-                          '${device.displayName} — Live Tables',
+                          '${WorkspaceController.friendlyNameOf(device)} — Live Tables',
                           style: Theme.of(context).textTheme.titleMedium,
                           overflow: TextOverflow.ellipsis,
                         ),

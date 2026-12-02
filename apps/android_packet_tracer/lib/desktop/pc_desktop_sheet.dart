@@ -55,7 +55,9 @@ class _PcDesktopSheetState extends State<PcDesktopSheet> {
                       onPressed: () =>
                           setState(() => _activeApp = _PcDesktopApp.home),
                     ),
-              title: Text('${widget.device.displayName} — ${_appTitle(_activeApp)}'),
+              title: Text(
+                '${WorkspaceController.friendlyNameOf(widget.device)} — ${_appTitle(_activeApp)}',
+              ),
               actions: [
                 IconButton(
                   tooltip: 'Close Desktop',

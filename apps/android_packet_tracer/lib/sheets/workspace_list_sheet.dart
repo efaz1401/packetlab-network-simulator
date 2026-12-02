@@ -154,15 +154,15 @@ class WorkspaceListSheet extends StatelessWidget {
       separatorBuilder: (_, _) => const Divider(height: 1),
       itemBuilder: (context, index) {
         final link = links[index];
-        final devA = topo.devices[link.a.deviceId]?.displayName ?? link.a.deviceId;
-        final devB = topo.devices[link.b.deviceId]?.displayName ?? link.b.deviceId;
+        final devA = controller.friendlyDeviceName(link.a.deviceId);
+        final devB = controller.friendlyDeviceName(link.b.deviceId);
         final portA = CiscoInterfaceParser.abbreviate(link.a.port);
         final portB = CiscoInterfaceParser.abbreviate(link.b.port);
         final lightA = topo.linkLight(link.a);
         final lightB = topo.linkLight(link.b);
         final dceSuffix = link.dce == null
             ? ''
-            : ' • DCE: ${topo.devices[link.dce!.deviceId]?.displayName ?? link.dce!.deviceId}';
+            : ' • DCE: ${controller.friendlyDeviceName(link.dce!.deviceId)}';
 
         return ListTile(
           leading: Row(
@@ -175,7 +175,7 @@ class WorkspaceListSheet extends StatelessWidget {
           ),
           title: Text('$devA:$portA ↔ $devB:$portB'),
           subtitle: Text(
-            '${_cableLabel(link.cable)} • ${lightA.name.toUpperCase()} / ${lightB.name.toUpperCase()}$dceSuffix',
+            '${WorkspaceController.friendlyCableName(link.cable)} • ${lightA.name.toUpperCase()} / ${lightB.name.toUpperCase()}$dceSuffix',
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
           ),
@@ -191,15 +191,6 @@ class WorkspaceListSheet extends StatelessWidget {
     DeviceRole.pc => 'PC',
     DeviceRole.server => 'Server',
     DeviceRole.hub => 'Hub',
-  };
-
-  static String _cableLabel(CableType cable) => switch (cable) {
-    CableType.autoChoose => 'Auto-Choose',
-    CableType.copperStraight => 'Copper Straight-Through',
-    CableType.copperCross => 'Copper Cross-Over',
-    CableType.console => 'Console Cable',
-    CableType.serialDce => 'Serial DCE',
-    CableType.serialDte => 'Serial DTE',
   };
 
   static String _primaryIpLabel(DeviceNode dev) {

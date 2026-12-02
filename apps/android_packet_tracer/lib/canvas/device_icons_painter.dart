@@ -29,16 +29,24 @@ class DeviceRoleIcon extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final isDark = theme.brightness == Brightness.dark;
+    final isDarkPc = isDark && role == DeviceRole.pc;
     return SizedBox(
       width: size,
       height: size,
       child: CustomPaint(
         painter: _DeviceIconPainter(
           role: role,
-          primary: selected ? scheme.primary : _roleColor(role, scheme),
+          primary: selected
+              ? scheme.primary
+              : (isDarkPc ? const Color(0xFF607D8B) : _roleColor(role, scheme)),
           onPrimary: Colors.white,
-          outline: selected ? scheme.tertiary : scheme.outlineVariant,
+          outline: selected
+              ? scheme.tertiary
+              : (isDarkPc ? Colors.white38 : scheme.outlineVariant),
+          isDark: isDark,
           modelBadge: modelBadge,
         ),
       ),
@@ -61,6 +69,7 @@ class _DeviceIconPainter extends CustomPainter {
     required this.primary,
     required this.onPrimary,
     required this.outline,
+    required this.isDark,
     this.modelBadge,
   });
 
@@ -68,6 +77,7 @@ class _DeviceIconPainter extends CustomPainter {
   final Color primary;
   final Color onPrimary;
   final Color outline;
+  final bool isDark;
   final String? modelBadge;
 
   @override
@@ -123,7 +133,10 @@ class _DeviceIconPainter extends CustomPainter {
         canvas.drawRRect(screen, stroke);
         canvas.drawRect(
           Rect.fromLTWH(w * 0.22, h * 0.22, w * 0.56, h * 0.34),
-          Paint()..color = onPrimary.withValues(alpha: 0.22),
+          Paint()
+            ..color = isDark
+                ? Colors.white38
+                : onPrimary.withValues(alpha: 0.22),
         );
         canvas.drawLine(Offset(w * 0.5, h * 0.66), Offset(w * 0.5, h * 0.84), Paint()..color = primary..strokeWidth = 3);
         canvas.drawLine(Offset(w * 0.28, h * 0.84), Offset(w * 0.72, h * 0.84), Paint()..color = primary..strokeWidth = 3..strokeCap = StrokeCap.round);
@@ -192,5 +205,6 @@ class _DeviceIconPainter extends CustomPainter {
       old.role != role ||
       old.primary != primary ||
       old.outline != outline ||
+      old.isDark != isDark ||
       old.modelBadge != modelBadge;
 }

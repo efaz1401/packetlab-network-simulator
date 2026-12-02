@@ -10,7 +10,7 @@
       "modelId": "generic_pc",
       "displayName": "PC0",
       "x": 80.0,
-      "y": 220.0,
+      "y": 245.0,
       "poweredOn": true,
       "config": {
         "hostname": "PC0",
@@ -52,7 +52,7 @@
       "modelId": "cisco_2960",
       "displayName": "SW0",
       "x": 260.0,
-      "y": 120.0,
+      "y": 145.0,
       "poweredOn": true,
       "config": {
         "hostname": "SW0",
@@ -323,7 +323,7 @@
       "modelId": "generic_pc",
       "displayName": "PC1",
       "x": 440.0,
-      "y": 220.0,
+      "y": 245.0,
       "poweredOn": true,
       "config": {
         "hostname": "PC1",
@@ -377,8 +377,8 @@
   "notes": [
     {
       "id": "note_1",
-      "x": 150.0,
-      "y": 30.0,
+      "x": 170.0,
+      "y": 16.0,
       "text": "LAN: 192.168.1.0/24\nPC0 .10  <->  PC1 .11",
       "colorHex": "#FFF59D"
     }

@@ -10,7 +10,7 @@
       "modelId": "generic_pc",
       "displayName": "PC-DHCP",
       "x": 50.0,
-      "y": 210.0,
+      "y": 235.0,
       "poweredOn": true,
       "config": {
         "hostname": "PC-DHCP",
@@ -51,7 +51,7 @@
       "modelId": "cisco_1941",
       "displayName": "R0",
       "x": 200.0,
-      "y": 140.0,
+      "y": 165.0,
       "poweredOn": true,
       "config": {
         "hostname": "R0",
@@ -218,7 +218,7 @@
       "modelId": "cisco_1941",
       "displayName": "R1",
       "x": 380.0,
-      "y": 140.0,
+      "y": 165.0,
       "poweredOn": true,
       "config": {
         "hostname": "R1",
@@ -357,7 +357,7 @@
       "modelId": "generic_pc",
       "displayName": "PC1",
       "x": 520.0,
-      "y": 210.0,
+      "y": 235.0,
       "poweredOn": true,
       "config": {
         "hostname": "PC1",
@@ -419,22 +419,22 @@
   "notes": [
     {
       "id": "note_1",
-      "x": 40.0,
-      "y": 40.0,
+      "x": 10.0,
+      "y": 16.0,
       "text": "DHCP LAN: 192.168.10.0/24\nPool excludes .1-.9",
       "colorHex": "#FFF59D"
     },
     {
       "id": "note_2",
-      "x": 220.0,
-      "y": 40.0,
+      "x": 200.0,
+      "y": 240.0,
       "text": "OSPF Area 0 Serial WAN\n10.0.12.0/30 (cost 64)",
       "colorHex": "#FFF59D"
     },
     {
       "id": "note_3",
-      "x": 430.0,
-      "y": 40.0,
+      "x": 395.0,
+      "y": 24.0,
       "text": "Remote LAN: 192.168.20.0/24",
       "colorHex": "#FFF59D"
     }
