@@ -231,6 +231,7 @@ final class RipModule implements ProtocolModule {
   }
 
   void _sendPeriodicUpdates(DeviceNode dev, SimulationEngine engine) {
+    if (!engine.topology.devices.containsKey(dev.id)) return;
     if (!_isRoutingEnabled(dev)) {
       if (dev.runtime.rip.learned.isNotEmpty) clearForDevice(dev);
       return;

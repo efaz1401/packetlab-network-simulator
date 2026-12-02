@@ -91,7 +91,7 @@ final class SimulationEngine {
   void syncStacks() {
     final stale = _stacks.keys.where((id) => !topology.devices.containsKey(id)).toList();
     for (final id in stale) {
-      _stacks.remove(id);
+      _stacks.remove(id)?.stopAll(this);
     }
     for (final dev in topology.devices.values) {
       if (!_stacks.containsKey(dev.id)) {
@@ -102,6 +102,31 @@ final class SimulationEngine {
         }
       }
     }
+  }
+
+  /// Stops protocol timers/jobs and fails any in-progress Simple PDUs for a
+  /// device that has been removed from [topology].
+  void pruneDeletedDevice(String deviceId) {
+    _stacks.remove(deviceId)?.stopAll(this);
+    for (final pdu in simplePdus) {
+      if (pdu.status == PduDeliveryStatus.inProgress &&
+          (pdu.sourceDeviceId == deviceId || pdu.destDeviceId == deviceId)) {
+        pdu.status = PduDeliveryStatus.failed;
+      }
+    }
+    syncStacks();
+    _stateRevision++;
+    notifyChanged();
+  }
+
+  static bool _isEndHost(DeviceNode device) =>
+      device.role == DeviceRole.pc || device.role == DeviceRole.server;
+
+  /// Returns `true` when [portName] on [sender] connects to a control-plane
+  /// peer (i.e. linked and not a PC or Server end-host).
+  bool hasControlPlanePeer(DeviceNode sender, String portName) {
+    final peer = topology.findPeer(PortRef(sender.id, portName));
+    return peer != null && !_isEndHost(peer.device);
   }
 
   DeviceStack stackFor(String deviceId) {
@@ -213,14 +238,17 @@ final class SimulationEngine {
     }
 
     schedule(_hopDelayMs(), () {
+      if (!topology.devices.containsKey(sender.id) ||
+          !topology.devices.containsKey(peer.device.id) ||
+          !topology.links.containsKey(peer.link.id)) {
+        return;
+      }
       if (!peer.device.poweredOn) return;
       if (!peer.device.runtime.portState(peer.port.name).lineProtocolUp) return;
-      final isEndHost =
-          peer.device.role == DeviceRole.pc || peer.device.role == DeviceRole.server;
       final isSwitchControl = frame.protocolType == ProtocolType.stp ||
           frame.protocolType == ProtocolType.dtp ||
           frame.protocolType == ProtocolType.cdp;
-      if (isEndHost && isSwitchControl) return;
+      if (_isEndHost(peer.device) && isSwitchControl) return;
       peer.device.runtime.portState(peer.port.name).rxPackets++;
       stackFor(peer.device.id).receive(peer.port.name, frame, this);
     });
@@ -357,6 +385,7 @@ final class SimulationEngine {
       return batch;
     }
 
+    final startClock = _clockMs;
     var processed = 0;
     while (_queue.isNotEmpty) {
       while (_queue.isNotEmpty && _queue.first.cancelled) {
@@ -364,6 +393,7 @@ final class SimulationEngine {
       }
       if (_queue.isEmpty) break;
       final batchTs = _queue.first.timestampMs;
+      if (batchTs - startClock > SimConstants.cdpHelloMs) break;
       final collected = <FrameEvent>[];
       _stepCollector = collected;
       try {
@@ -539,7 +569,9 @@ final class SimulationEngine {
       } else {
         status.status = PduDeliveryStatus.failed;
       }
-      stackFor(srcId).icmp?.removeListener(onIcmp);
+      if (topology.devices.containsKey(srcId)) {
+        stackFor(srcId).icmp?.removeListener(onIcmp);
+      }
       notifyChanged();
     }
 
@@ -559,7 +591,9 @@ final class SimulationEngine {
       schedule(SimConstants.pcEchoTimeoutMs, () {
         if (status.status == PduDeliveryStatus.inProgress) {
           status.status = PduDeliveryStatus.failed;
-          stackFor(srcId).icmp?.removeListener(onIcmp);
+          if (topology.devices.containsKey(srcId)) {
+            stackFor(srcId).icmp?.removeListener(onIcmp);
+          }
           notifyChanged();
         }
       });

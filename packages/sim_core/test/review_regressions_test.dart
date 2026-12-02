@@ -495,4 +495,229 @@ void main() {
       contains(lab.dev('pc1').macFor('FastEthernet0').toCiscoString()),
     );
   });
+
+  test('switch_does_not_emit_stp_dtp_cdp_events_toward_pc_or_server_in_simulation_mode', () {
+    final lab = (LabBuilder()
+          ..pc('pc0', ip: '10.0.0.1/24')
+          ..switch_('sw0', stpPriority: 4096)
+          ..switch_('sw1', stpPriority: 32768)
+          ..server('srv0', ip: '10.0.0.2/24')
+          ..link('pc0:FastEthernet0', 'sw0:FastEthernet0/1')
+          ..link('sw0:GigabitEthernet0/1', 'sw1:GigabitEthernet0/1')
+          ..link('sw1:FastEthernet0/1', 'srv0:FastEthernet0'))
+        .build();
+
+    lab.dev('sw0').config.interfaces['GigabitEthernet0/1']!.mode =
+        SwitchportMode.dynamicDesirable;
+    lab.engine.mode = SimMode.simulation;
+
+    for (var i = 0; i < 40 && lab.engine.clockMs < 6000; i++) {
+      if (lab.engine.stepForward().isEmpty) break;
+    }
+
+    expect(lab.engine.clockMs, greaterThanOrEqualTo(5001));
+    const controlProtocols = {
+      ProtocolType.stp,
+      ProtocolType.dtp,
+      ProtocolType.cdp,
+    };
+    for (final ev in lab.engine.historyLog) {
+      if (!controlProtocols.contains(ev.protocol)) continue;
+      expect(ev.atDeviceId, isNot('pc0'));
+      expect(ev.atDeviceId, isNot('srv0'));
+      for (final port in ev.egressPortNames) {
+        final peer = lab.topology.findPeer(PortRef(ev.atDeviceId, port));
+        expect(peer?.device.role, isNot(DeviceRole.pc));
+        expect(peer?.device.role, isNot(DeviceRole.server));
+      }
+    }
+
+    // SW0 <-> SW1 STP/DTP/CDP must still run and converge normally.
+    expect(
+      lab.engine.historyLog.where((e) => e.protocol == ProtocolType.stp),
+      isNotEmpty,
+    );
+    expect(
+      lab.engine.historyLog.where((e) => e.protocol == ProtocolType.dtp),
+      isNotEmpty,
+    );
+    expect(
+      lab.engine.historyLog.where((e) => e.protocol == ProtocolType.cdp),
+      isNotEmpty,
+    );
+    expect(lab.dev('sw0').runtime.stp.isRootBridge, isTrue);
+    expect(lab.dev('sw1').runtime.stp.isRootBridge, isFalse);
+    expect(
+      lab.dev('sw0').runtime.portState('GigabitEthernet0/1').switchMode,
+      OperationalSwitchMode.trunk,
+    );
+    expect(
+      lab.dev('sw1').runtime.portState('GigabitEthernet0/1').switchMode,
+      OperationalSwitchMode.trunk,
+    );
+    expect(
+      lab.dev('sw0').runtime.cdpNeighbors.map((n) => n.deviceId),
+      contains('sw1'),
+    );
+    expect(
+      lab.dev('sw1').runtime.cdpNeighbors.map((n) => n.deviceId),
+      contains('sw0'),
+    );
+
+    // PC/Server access ports must still transition cleanly to STP Forwarding.
+    lab.engine.fastForward(30000);
+    expect(
+      lab.dev('sw0').runtime.stp.portStates['FastEthernet0/1'],
+      StpPortState.forwarding,
+    );
+    expect(
+      lab.dev('sw1').runtime.stp.portStates['FastEthernet0/1'],
+      StpPortState.forwarding,
+    );
+  });
+
+  test('constant_delay_mode_produces_deterministic_uniform_hop_timestamps', () {
+    List<int> runPingTimestamps({required bool constantDelay, required int seed}) {
+      final topo = Topology();
+      final pc0 = _makeDev('pc0', DeviceRole.pc, [_copper('pc0', 'FastEthernet0')]);
+      final r0 = _makeDev('r0', DeviceRole.router, [
+        _copper('r0', 'GigabitEthernet0/0'),
+        _copper('r0', 'GigabitEthernet0/1'),
+      ]);
+      final pc1 = _makeDev('pc1', DeviceRole.pc, [_copper('pc1', 'FastEthernet0')]);
+
+      pc0.config.interfaces['FastEthernet0']!
+        ..ip = Ipv4Address.parse('10.0.1.10')
+        ..mask = SubnetMask.fromPrefixLength(24);
+      pc0.config.host!.gateway = Ipv4Address.parse('10.0.1.1');
+      r0.config.interfaces['GigabitEthernet0/0']!
+        ..ip = Ipv4Address.parse('10.0.1.1')
+        ..mask = SubnetMask.fromPrefixLength(24);
+      r0.config.interfaces['GigabitEthernet0/1']!
+        ..ip = Ipv4Address.parse('10.0.2.1')
+        ..mask = SubnetMask.fromPrefixLength(24);
+      pc1.config.interfaces['FastEthernet0']!
+        ..ip = Ipv4Address.parse('10.0.2.10')
+        ..mask = SubnetMask.fromPrefixLength(24);
+      pc1.config.host!.gateway = Ipv4Address.parse('10.0.2.1');
+
+      topo
+        ..addDevice(pc0)
+        ..addDevice(r0)
+        ..addDevice(pc1)
+        ..connect(
+          const PortRef('pc0', 'FastEthernet0'),
+          const PortRef('r0', 'GigabitEthernet0/0'),
+          CableType.copperCross,
+        )
+        ..connect(
+          const PortRef('r0', 'GigabitEthernet0/1'),
+          const PortRef('pc1', 'FastEthernet0'),
+          CableType.copperCross,
+        );
+
+      final engine = SimulationEngine(topo, seed: seed);
+      // Warm ARP on both LANs (first packet triggers router cold ARP miss, second completes).
+      final warmup = engine.startPing('pc0', Ipv4Address.parse('10.0.2.10'), count: 2);
+      engine.runUntil(() => warmup.isDone, maxMs: 6000);
+      expect(warmup.result.received, greaterThanOrEqualTo(1));
+
+      engine.constantDelay = constantDelay;
+      engine.mode = SimMode.simulation;
+      final job = engine.startPing('pc0', Ipv4Address.parse('10.0.2.10'), count: 4);
+      engine.runUntil(() => job.isDone, maxMs: 6000);
+      expect(job.result.received, 4);
+
+      return engine.historyLog
+          .where((e) => e.protocol == ProtocolType.icmp)
+          .map((e) => e.timestampMs)
+          .toList();
+    }
+
+    final uniformSeed42 = runPingTimestamps(constantDelay: true, seed: 42);
+    final uniformSeed999 = runPingTimestamps(constantDelay: true, seed: 999);
+    expect(uniformSeed42, isNotEmpty);
+    expect(uniformSeed42, uniformSeed999);
+
+    // Every single positive hop delta in constantDelay=true must equal 1ms.
+    final uniformHopDeltas = <int>[];
+    for (var i = 1; i < uniformSeed42.length; i++) {
+      final delta = uniformSeed42[i] - uniformSeed42[i - 1];
+      if (delta > 0 && delta <= 4) {
+        uniformHopDeltas.add(delta);
+      }
+    }
+    expect(uniformHopDeltas, isNotEmpty);
+    expect(uniformHopDeltas.toSet(), {SimConstants.icmpBaseDelayMs});
+
+    // constantDelay=false produces deterministic seeded jitter in 1..4ms across hops.
+    final jitterSeed42a = runPingTimestamps(constantDelay: false, seed: 42);
+    final jitterSeed42b = runPingTimestamps(constantDelay: false, seed: 42);
+    expect(jitterSeed42a, jitterSeed42b);
+    expect(jitterSeed42a, isNot(uniformSeed42));
+
+    final jitterHopDeltas = <int>[];
+    for (var i = 1; i < jitterSeed42a.length; i++) {
+      final delta = jitterSeed42a[i] - jitterSeed42a[i - 1];
+      if (delta > 0 && delta <= 10) {
+        expect(delta, inInclusiveRange(1, 4));
+        jitterHopDeltas.add(delta);
+      }
+    }
+    expect(jitterHopDeltas.toSet().length, greaterThan(1));
+  });
+
+  test('deleting_devices_mid_ping_dhcp_http_and_ospf_never_crashes', () {
+    final lab = (LabBuilder()
+          ..pc('pc0', ip: '10.0.1.10/24', gateway: '10.0.1.1', dns: '10.0.1.2')
+          ..pc('pc1', dhcp: true)
+          ..router('r0', ifaces: {'GigabitEthernet0/0': '10.0.1.1/24'})
+          ..switch_('sw0')
+          ..server('srv0', ip: '10.0.1.2/24', gateway: '10.0.1.1')
+          ..link('pc0:FastEthernet0', 'sw0:FastEthernet0/1')
+          ..link('pc1:FastEthernet0', 'sw0:FastEthernet0/4')
+          ..link('r0:GigabitEthernet0/0', 'sw0:FastEthernet0/2')
+          ..link('srv0:FastEthernet0', 'sw0:FastEthernet0/3'))
+        .build();
+
+    lab.dev('r0').config.ospf = OspfConfig(
+      processId: 1,
+      networks: [
+        OspfNetworkStatement(
+          network: Ipv4Address.parse('10.0.1.0'),
+          wildcard: Ipv4Address.parse('0.0.0.255'),
+          area: 0,
+        ),
+      ],
+    );
+    lab.dev('srv0').config.services!
+      ..dhcpEnabled = true
+      ..httpEnabled = true
+      ..httpPages['/index.html'] = '<h1>OK</h1>';
+    lab.dev('srv0').config.dhcpPools.add(
+      DhcpPoolConfig(
+        name: 'LAN',
+        network: Ipv4Address.parse('10.0.1.0'),
+        mask: SubnetMask.fromPrefixLength(24),
+        startIp: Ipv4Address.parse('10.0.1.20'),
+      ),
+    );
+
+    lab.engine.startPing('pc0', Ipv4Address.parse('10.0.1.2'), count: 4);
+    lab.engine.startDhcpRenew('pc1', 'FastEthernet0');
+    lab.engine.startHttpGet('pc0', 'http://10.0.1.2/index.html');
+    lab.engine.sendSimplePdu('pc0', 'srv0');
+    lab.engine.tick(2);
+
+    for (final id in ['pc0', 'pc1', 'r0', 'srv0']) {
+      lab.topology.removeDevice(id);
+      lab.engine.pruneDeletedDevice(id);
+    }
+
+    expect(() => lab.engine.fastForward(10000), returnsNormally);
+    expect(
+      lab.engine.simplePdus.single.status,
+      PduDeliveryStatus.failed,
+    );
+  });
 }

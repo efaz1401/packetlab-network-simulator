@@ -155,6 +155,10 @@ final class HostPingJob implements SimJob {
   Stream<String> get lineStream => _lines.stream;
 
   void _startPing(Ipv4Address ip) {
+    if (!engine.topology.devices.containsKey(sourceDeviceId)) {
+      cancel();
+      return;
+    }
     _resolvedIp = ip;
     final ping = engine.startPing(
       sourceDeviceId,

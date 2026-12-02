@@ -36,11 +36,12 @@ final class CdpModule implements ProtocolModule {
   }
 
   void _sendAllHellos(DeviceNode dev, SimulationEngine engine) {
-    if (!dev.poweredOn) return;
+    if (!dev.poweredOn || !engine.topology.devices.containsKey(dev.id)) return;
     _pruneExpired(dev, engine.clockMs);
     for (final p in dev.ports) {
       if (p.media != PortMedia.copper) continue;
       if (!dev.runtime.portState(p.name).lineProtocolUp) continue;
+      if (!engine.hasControlPlanePeer(dev, p.name)) continue;
       final pkt = CdpPacket(
         deviceId: dev.id,
         hostname: dev.config.hostname,

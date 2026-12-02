@@ -193,6 +193,7 @@ final class OspfModule implements ProtocolModule {
   }
 
   void _sendHellos(DeviceNode dev, SimulationEngine engine) {
+    if (!engine.topology.devices.containsKey(dev.id)) return;
     if (!_isEnabled(dev)) {
       if (dev.runtime.ospf.neighbors.isNotEmpty ||
           dev.runtime.ospf.lsdb.isNotEmpty) {

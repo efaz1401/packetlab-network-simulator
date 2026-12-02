@@ -91,6 +91,10 @@ final class PingJob implements SimJob {
 
   void _sendNext() {
     if (_done) return;
+    if (!engine.topology.devices.containsKey(source.id)) {
+      _finish();
+      return;
+    }
     if (_seq >= count) {
       _finish();
       return;
@@ -165,7 +169,9 @@ final class PingJob implements SimJob {
   void _finish() {
     if (_done) return;
     _done = true;
-    engine.stackFor(source.id).icmp?.removeListener(_icmpListener);
+    if (engine.topology.devices.containsKey(source.id)) {
+      engine.stackFor(source.id).icmp?.removeListener(_icmpListener);
+    }
     _lines.close();
   }
 
@@ -236,6 +242,10 @@ final class TracerouteJob implements SimJob {
 
   void _probeNext() {
     if (_done) return;
+    if (!engine.topology.devices.containsKey(source.id)) {
+      _finish();
+      return;
+    }
     if (_reached || _currentTtl >= maxHops) {
       _finish();
       return;
@@ -302,7 +312,9 @@ final class TracerouteJob implements SimJob {
   void _finish() {
     if (_done) return;
     _done = true;
-    engine.stackFor(source.id).icmp?.removeListener(_icmpListener);
+    if (engine.topology.devices.containsKey(source.id)) {
+      engine.stackFor(source.id).icmp?.removeListener(_icmpListener);
+    }
     _lines.close();
   }
 

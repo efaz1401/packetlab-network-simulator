@@ -57,7 +57,7 @@ final class DtpModule implements ProtocolModule {
   }
 
   void _sendAllHellos(DeviceNode dev, SimulationEngine engine) {
-    if (!dev.poweredOn) return;
+    if (!dev.poweredOn || !engine.topology.devices.containsKey(dev.id)) return;
     _syncStaticModes(dev, engine.clockMs);
     for (final p in dev.ports) {
       if (p.media != PortMedia.copper) continue;
@@ -66,6 +66,7 @@ final class DtpModule implements ProtocolModule {
       if (cfg.mode == SwitchportMode.access) continue;
       final st = dev.runtime.portState(p.name);
       if (!st.lineProtocolUp) continue;
+      if (!engine.hasControlPlanePeer(dev, p.name)) continue;
 
       final pkt = DtpPacket(
         adminMode: cfg.mode,

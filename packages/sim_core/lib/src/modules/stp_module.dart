@@ -126,7 +126,7 @@ final class StpModule implements ProtocolModule {
     SimulationEngine engine, {
     required bool sendBpdus,
   }) {
-    if (!dev.poweredOn) return;
+    if (!dev.poweredOn || !engine.topology.devices.containsKey(dev.id)) return;
     final now = engine.clockMs;
     final stp = dev.runtime.stp;
     final ownPrio = dev.config.stpPriority + 1;
@@ -296,6 +296,7 @@ final class StpModule implements ProtocolModule {
         if (cfg == null || cfg.isRoutedPort) continue;
         if (!dev.runtime.portState(p.name).lineProtocolUp) continue;
         if (stp.portRoles[p.name] != 'Desg') continue;
+        if (!engine.hasControlPlanePeer(dev, p.name)) continue;
 
         final bpdu = BpduPacket(
           rootPriority: stp.rootPriority,

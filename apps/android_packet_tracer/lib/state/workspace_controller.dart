@@ -63,6 +63,7 @@ class WorkspaceController extends ChangeNotifier {
   bool _isAutoPlaying = false;
   double _playbackSpeed = 1.0;
   List<ActiveEnvelope> _activeEnvelopes = const [];
+  List<_TrackedEnvelope> _trackedEnvelopes = const [];
   int _envelopeGeneration = 0;
   String? labTitle;
   String? labInstructions;
@@ -179,8 +180,7 @@ class WorkspaceController extends ChangeNotifier {
   void setMode(SimMode next) {
     if (engine.mode == next) return;
     setAutoPlay(false);
-    _activeEnvelopes = const [];
-    _envelopeGeneration++;
+    _clearEnvelopes();
     engine.mode = next;
     clockMsNotifier.value = engine.clockMs;
     notifyListeners();
@@ -230,8 +230,7 @@ class WorkspaceController extends ChangeNotifier {
       return const [];
     }
     clockMsNotifier.value = engine.clockMs;
-    _activeEnvelopes = _buildEnvelopesFor(batch);
-    _envelopeGeneration++;
+    _setEnvelopesFor(batch);
     notifyListeners();
     return batch;
   }
@@ -240,15 +239,13 @@ class WorkspaceController extends ChangeNotifier {
     setAutoPlay(false);
     engine.stepBackward();
     clockMsNotifier.value = engine.clockMs;
-    _activeEnvelopes = const [];
-    _envelopeGeneration++;
+    _clearEnvelopes();
     notifyListeners();
   }
 
   void resetSimulation() {
     setAutoPlay(false);
-    _activeEnvelopes = const [];
-    _envelopeGeneration++;
+    _clearEnvelopes();
     engine.resetSimulation();
     clockMsNotifier.value = engine.clockMs;
     notifyListeners();
@@ -265,8 +262,7 @@ class WorkspaceController extends ChangeNotifier {
       return e.message.toString();
     }
     if (engine.mode == SimMode.simulation && engine.historyLog.isNotEmpty) {
-      _activeEnvelopes = _buildEnvelopesFor([engine.historyLog.last]);
-      _envelopeGeneration++;
+      _setEnvelopesFor([engine.historyLog.last]);
     }
     pendingPduSourceId = null;
     notifyListeners();
@@ -290,8 +286,34 @@ class WorkspaceController extends ChangeNotifier {
     notifyListeners();
   }
 
-  List<ActiveEnvelope> _buildEnvelopesFor(List<FrameEvent> events) {
-    final result = <ActiveEnvelope>[];
+  void _clearEnvelopes() {
+    _trackedEnvelopes = const [];
+    _activeEnvelopes = const [];
+    _envelopeGeneration++;
+  }
+
+  void _setEnvelopesFor(List<FrameEvent> events) {
+    _trackedEnvelopes = _buildTrackedEnvelopesFor(events);
+    _activeEnvelopes = _trackedEnvelopes
+        .map((t) => t.envelope)
+        .toList(growable: false);
+    _envelopeGeneration++;
+  }
+
+  void _pruneEnvelopesWhere(bool Function(_TrackedEnvelope) shouldRemove) {
+    if (_trackedEnvelopes.isEmpty) return;
+    final kept = _trackedEnvelopes
+        .where((t) => !shouldRemove(t))
+        .toList(growable: false);
+    if (kept.length != _trackedEnvelopes.length) {
+      _trackedEnvelopes = kept;
+      _activeEnvelopes = kept.map((t) => t.envelope).toList(growable: false);
+      _envelopeGeneration++;
+    }
+  }
+
+  List<_TrackedEnvelope> _buildTrackedEnvelopesFor(List<FrameEvent> events) {
+    final result = <_TrackedEnvelope>[];
     for (final ev in events) {
       final atDev = topology.devices[ev.atDeviceId];
       if (atDev == null) continue;
@@ -302,23 +324,36 @@ class WorkspaceController extends ChangeNotifier {
           final peer = topology.findPeer(PortRef(ev.atDeviceId, port));
           if (peer == null) continue;
           result.add(
-            ActiveEnvelope(
-              event: ev,
-              fromPos: atPos,
-              toPos: Offset(peer.device.x, peer.device.y),
-              color: color,
+            _TrackedEnvelope(
+              envelope: ActiveEnvelope(
+                event: ev,
+                fromPos: atPos,
+                toPos: Offset(peer.device.x, peer.device.y),
+                color: color,
+              ),
+              fromDeviceId: ev.atDeviceId,
+              toDeviceId: peer.device.id,
+              linkId: peer.link.id,
             ),
           );
         }
       } else if (ev.lastDeviceId != null) {
         final fromDev = topology.devices[ev.lastDeviceId!];
         if (fromDev != null) {
+          final link = ev.ingressPortName == null
+              ? null
+              : topology.linkAt(PortRef(ev.atDeviceId, ev.ingressPortName!));
           result.add(
-            ActiveEnvelope(
-              event: ev,
-              fromPos: Offset(fromDev.x, fromDev.y),
-              toPos: atPos,
-              color: color,
+            _TrackedEnvelope(
+              envelope: ActiveEnvelope(
+                event: ev,
+                fromPos: Offset(fromDev.x, fromDev.y),
+                toPos: atPos,
+                color: color,
+              ),
+              fromDeviceId: ev.lastDeviceId!,
+              toDeviceId: ev.atDeviceId,
+              linkId: link?.id,
             ),
           );
         }
@@ -343,8 +378,7 @@ class WorkspaceController extends ChangeNotifier {
 
   void powerCycleAll() {
     setAutoPlay(false);
-    _activeEnvelopes = const [];
-    _envelopeGeneration++;
+    _clearEnvelopes();
     overloadWarning = null;
     _realtimePaused = false;
     engine.powerCycleAll();
@@ -459,8 +493,17 @@ class WorkspaceController extends ChangeNotifier {
     }
     topology.removeDevice(deviceId);
     topology.recomputeLinkStates();
+    engine.pruneDeletedDevice(deviceId);
     if (selectedDeviceId == deviceId) selectedDeviceId = null;
     if (pendingWireStart?.deviceId == deviceId) pendingWireStart = null;
+    if (pendingPduSourceId == deviceId) pendingPduSourceId = null;
+    _pruneEnvelopesWhere(
+      (t) =>
+          t.fromDeviceId == deviceId ||
+          t.toDeviceId == deviceId ||
+          t.envelope.event.atDeviceId == deviceId ||
+          t.envelope.event.lastDeviceId == deviceId,
+    );
     final action = UndoAction(device: dev, incidentLinks: incident);
     _undoStack.add(action);
     isDirty = true;
@@ -483,6 +526,7 @@ class WorkspaceController extends ChangeNotifier {
       }
     }
     topology.recomputeLinkStates();
+    engine.syncStacks();
     selectedDeviceId = action.device.id;
     isDirty = true;
     notifyListeners();
@@ -498,7 +542,18 @@ class WorkspaceController extends ChangeNotifier {
   }
 
   void disconnectLink(String linkId) {
-    topology.disconnect(linkId);
+    final removed = topology.disconnect(linkId);
+    if (removed != null) {
+      final aId = removed.a.deviceId;
+      final bId = removed.b.deviceId;
+      _pruneEnvelopesWhere(
+        (t) =>
+            t.linkId == removed.id ||
+            (t.linkId == null &&
+                ((t.fromDeviceId == aId && t.toDeviceId == bId) ||
+                    (t.fromDeviceId == bId && t.toDeviceId == aId))),
+      );
+    }
     isDirty = true;
     notifyListeners();
   }
@@ -562,8 +617,7 @@ class WorkspaceController extends ChangeNotifier {
     String? instructions,
   }) {
     setAutoPlay(false);
-    _activeEnvelopes = const [];
-    _envelopeGeneration++;
+    _clearEnvelopes();
     for (final t in _terminals.values) {
       t.dispose();
     }
@@ -634,4 +688,18 @@ class WorkspaceController extends ChangeNotifier {
     clockMsNotifier.dispose();
     super.dispose();
   }
+}
+
+final class _TrackedEnvelope {
+  const _TrackedEnvelope({
+    required this.envelope,
+    required this.fromDeviceId,
+    required this.toDeviceId,
+    this.linkId,
+  });
+
+  final ActiveEnvelope envelope;
+  final String fromDeviceId;
+  final String toDeviceId;
+  final String? linkId;
 }
