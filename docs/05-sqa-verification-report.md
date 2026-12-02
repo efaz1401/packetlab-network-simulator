@@ -70,10 +70,15 @@ Verified on `app-release.apk`, `app-arm64-v8a-release.apk`, `app-armeabi-v7a-rel
 - `adb shell uiautomator dump /sdcard/uidump_idle.xml` succeeded cleanly on the idle empty workspace (`Packet Tracer Beta`, `Start a Network Lab`, `Browse Starter Labs`), and tapping `Browse Starter Labs` opened the `Starter Labs` sheet cleanly.
 - `adb logcat -d *:E` and filtered `logcat` audit confirmed `libflutter.so` and `libdartjni.so` loaded cleanly with **0 `FATAL EXCEPTION`**, **0 `ANR`**, **0 `FlutterError`**, **0 `ClassNotFoundException`/`NoClassDefFoundError`**, and **0 plugin registration errors**.
 
-### 3.4 REA Static Security & Exposure Audit (`v1.1.0-beta`)
-> **Controller Audit Placeholder:** Immediately after the Final Fix Wave rebuild, the controller runs live `rea.inspect_apk_signature` and `rea.audit_release_exposure` against these exact rebuilt `v1.1.0-beta+2` release APK(s) and appends the verified Evidence IDs below:
-> - `rea.inspect_apk_signature` Evidence ID: `_(pending controller final REA audit on rebuilt APKs)_`
-> - `rea.audit_release_exposure` Evidence ID: `_(pending controller final REA audit on rebuilt APKs; expected: exposed: 0, self_consistent: true)_`
+### 3.4 REA Static Security & Exposure Audit (`v1.1.0-beta+2`, `bbcd808` Rebuilt APKs)
+Executed live against the rebuilt `bbcd808` release APKs via `rea.inspect_apk_signature` and `rea.audit_release_exposure` (static structural/exposure inspection; cryptographic signature verification is independently confirmed by `apksigner verify --verbose` in Section 3.2):
+
+- **`app-arm64-v8a-release.apk`** (`19,310,962` bytes, SHA-256 `8a0699151bb0eca308349cab8665699072c9634271cb071fd73a5700c2f3a762`):
+  - `rea.inspect_apk_signature`: `ev_856a9916bf7f910275cd6793a1de70d47ca0e1dbd1ba53691238c773d3420fd0` (summary view `ev_69ed3f116c7a74784389c4aec37e0bd78f7d23ad121416e6fe04268d26253bc0`) — V2 `present: true`, `signers: 1`, `self_consistent: true`, `v1_only: false`, certificate SHA-256 `31f86be43652613b78f77b755f1cee9e50785968fd6fc183cabd1d9d7fe43100`.
+  - `rea.audit_release_exposure`: `ev_118aea5c626a6f6a8993d80e59162cf921c8c30252dc52b0e010cdea5235554c` — `exposed: 0`, `highest_exposed_severity: null`, `no_exposure_observed_in_assessed_checks: true` (`not_observed: 2`, `not_applicable: 7`, `unknown: 3`, `not_assessed: 3`).
+- **`app-release.apk` (universal)** (`55,519,681` bytes, SHA-256 `660ff00d9e6335d093c6d7d14d292ec1335f90a3d98094037267ba98e9ea5155`):
+  - `rea.inspect_apk_signature`: `ev_58e80a5f4ac99aca28e62e6beb3982a819ffbbc6e6c311033e14feb07a8ef98a` (summary view `ev_510a008b469930b0eef48e81961b9a3085772ac85935bb974ae680f0141b5d0a`) — V2 `present: true`, `signers: 1`, `self_consistent: true`, `v1_only: false`, certificate SHA-256 `31f86be43652613b78f77b755f1cee9e50785968fd6fc183cabd1d9d7fe43100`.
+  - `rea.audit_release_exposure`: `ev_eadbf7fe2bbd20faa3ef5288d99ee749a27e9087f254d3a37121818ae4847e25` — `exposed: 0`, `highest_exposed_severity: null`, `no_exposure_observed_in_assessed_checks: true` (`not_observed: 2`, `not_applicable: 7`, `unknown: 3`, `not_assessed: 3`).
 
 ---
 
@@ -125,5 +130,5 @@ Executed on `emulator-5554` (`Medium_Phone_API_36.1`) against `apps/android_pack
 
 ## 7. Release Sign-Off Status
 
-- **Automated & R8 Build Checks:** **PASS** (`174/174` tests, `0` analyzer issues, `18.42 MiB` `arm64-v8a` APK, valid V2 signature, zero `INTERNET` permission; R8 startup & `uiautomator dump` verified on baseline `467a542`).
-- **Pending Final Controller Gate:** Append live `v1.1.0-beta` REA Evidence IDs (`rea.inspect_apk_signature` & `rea.audit_release_exposure`) against the rebuilt APKs in Section 3.4 and complete final visual screenshot audit prior to `main` merge and `v1.1.0-beta` tag.
+- **Automated, Visual & R8 Build Checks:** **PASS** (`174/174` tests, `0` analyzer issues, Loops 1–3 visual emulator gates passed, Online + Airplane Mode Android E2E passed, 1,000-event Monkey soak passed with 0 crashes/ANRs, `18.42 MiB` `arm64-v8a` APK, valid V2 signature, zero `INTERNET` permission, R8 startup & `uiautomator dump` verified on baseline `467a542`, live REA signature & release-exposure checks passed with `0` exposures on rebuilt `bbcd808` APKs).
+- **Status:** **SIGNED OFF — READY FOR BRANCH INTEGRATION (`v1.1.0-beta+2`)** pending user selection in `finishing-a-development-branch`.
