@@ -92,4 +92,259 @@ void main() {
       ctrl.dispose();
     },
   );
+
+  testWidgets(
+    'catalyst_2960_tables_sheet_omits_routing_opens_on_mac_table_and_uses_tab_alignment_start',
+    (tester) async {
+      final ctrl = WorkspaceController(startTicker: false);
+      final sw0 = ctrl.addDeviceFromTemplate(
+        'cisco',
+        'cisco_2960',
+        const Offset(100, 100),
+      );
+      addTearDown(ctrl.dispose);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(body: DeviceTablesSheet(controller: ctrl, device: sw0)),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final tabBar = tester.widget<TabBar>(find.byType(TabBar));
+      expect(tabBar.tabAlignment, TabAlignment.start);
+      expect(find.text('Routing'), findsNothing);
+      expect(find.text('OSPF'), findsNothing);
+
+      final tabTexts = tabBar.tabs
+          .map((t) => (t as Tab).text)
+          .toList();
+      expect(tabTexts, ['MAC Table', 'STP', 'VLANs', 'CDP', 'ARP']);
+      expect(find.text('MAC address table is empty.'), findsOneWidget);
+
+      // Catalyst 3560 includes full L3 + L2 tabs; PC omits switch/OSPF/CDP tabs.
+      final sw3560 = ctrl.addDeviceFromTemplate(
+        'cisco',
+        'cisco_3560',
+        const Offset(260, 100),
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: DeviceTablesSheet(controller: ctrl, device: sw3560),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final l3Tabs = tester
+          .widget<TabBar>(find.byType(TabBar))
+          .tabs
+          .map((t) => (t as Tab).text)
+          .toList();
+      expect(l3Tabs, [
+        'Routing',
+        'MAC Table',
+        'VLANs',
+        'STP',
+        'ARP',
+        'OSPF',
+        'CDP',
+      ]);
+
+      final pc0 = ctrl.addDeviceFromTemplate(
+        'cisco',
+        'generic_pc',
+        const Offset(420, 100),
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(body: DeviceTablesSheet(controller: ctrl, device: pc0)),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final pcTabs = tester
+          .widget<TabBar>(find.byType(TabBar))
+          .tabs
+          .map((t) => (t as Tab).text)
+          .toList();
+      expect(pcTabs, ['ARP', 'Routing']);
+    },
+  );
+
+  testWidgets(
+    'catalyst_2960_config_sheet_supports_access_trunk_vlans_and_vlan_chips_with_delete',
+    (tester) async {
+      final ctrl = WorkspaceController(startTicker: false);
+      final sw0 = ctrl.addDeviceFromTemplate(
+        'cisco',
+        'cisco_2960',
+        const Offset(100, 100),
+      );
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+        ctrl.dispose();
+      });
+      tester.view.physicalSize = const Size(412, 860);
+      tester.view.devicePixelRatio = 1.0;
+
+      await tester.pumpWidget(
+        MediaQuery(
+          data: const MediaQueryData(
+            size: Size(412, 860),
+            padding: EdgeInsets.only(bottom: 24),
+          ),
+          child: MaterialApp(
+            home: Scaffold(body: DeviceConfigSheet(controller: ctrl, device: sw0)),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Physical L2 switchport must not display IPv4 Address fields.
+      expect(find.text('IPv4 Address'), findsNothing);
+      expect(find.text('Routed Port (no switchport)'), findsNothing);
+
+      // Existing default VLAN 1 chip is visible and cannot be deleted.
+      final vlan1Chip = find.widgetWithText(Chip, 'VLAN 1 (default)');
+      await tester.scrollUntilVisible(
+        vlan1Chip,
+        150,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(vlan1Chip, findsOneWidget);
+      expect(
+        find.descendant(of: vlan1Chip, matching: find.byIcon(Icons.cancel)),
+        findsNothing,
+      );
+
+      // Create VLAN 10 SALES via VLAN Database controls.
+      await tester.enterText(find.widgetWithText(TextField, 'ID'), '10');
+      await tester.enterText(
+        find.widgetWithText(TextField, 'VLAN Name'),
+        'SALES',
+      );
+      await tester.tap(find.text('Add'));
+      await tester.pumpAndSettle();
+
+      final vlan10Chip = find.widgetWithText(Chip, 'VLAN 10 (SALES)');
+      expect(vlan10Chip, findsOneWidget);
+      expect(
+        find.descendant(of: vlan10Chip, matching: find.byIcon(Icons.cancel)),
+        findsOneWidget,
+      );
+
+      // Switch port to Access mode and assign Access VLAN 10.
+      await tester.scrollUntilVisible(
+        find.text('Access'),
+        -150,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.tap(find.text('Access'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Access VLAN'), findsOneWidget);
+      await tester.tap(find.widgetWithText(DropdownButtonFormField<int>, 'Access VLAN'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('VLAN 10 (SALES)').last);
+      await tester.pumpAndSettle();
+
+      expect(sw0.config.interfaces['FastEthernet0/1']!.accessVlan, 10);
+      expect(find.textContaining('switchport access vlan 10'), findsOneWidget);
+
+      // Switch port to Trunk mode -> Native VLAN dropdown + Allowed VLANs summary.
+      await tester.tap(find.text('Trunk'));
+      await tester.pumpAndSettle();
+      expect(find.text('Native VLAN'), findsOneWidget);
+      expect(find.textContaining('Allowed VLANs:'), findsOneWidget);
+
+      await tester.tap(find.widgetWithText(DropdownButtonFormField<int>, 'Native VLAN'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('VLAN 10 (SALES)').last);
+      await tester.pumpAndSettle();
+      expect(sw0.config.interfaces['FastEthernet0/1']!.nativeVlan, 10);
+      expect(
+        find.textContaining('switchport trunk native vlan 10'),
+        findsOneWidget,
+      );
+
+      // Delete VLAN 10 using chip delete button -> dispatches `no vlan 10`.
+      final deleteVlan10 = find.descendant(
+        of: vlan10Chip,
+        matching: find.byIcon(Icons.cancel),
+      );
+      await tester.scrollUntilVisible(
+        deleteVlan10,
+        150,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.ensureVisible(deleteVlan10);
+      await tester.pumpAndSettle();
+      await tester.tap(deleteVlan10);
+      await tester.pumpAndSettle();
+      expect(sw0.config.vlans.containsKey(10), isFalse);
+      expect(find.textContaining('no vlan 10'), findsOneWidget);
+
+      // Bottom dark Equivalent IOS Commands container fills down to bottom inset.
+      final footerContainer = find.ancestor(
+        of: find.text('Equivalent IOS Commands'),
+        matching: find.byWidgetPredicate(
+          (w) => w is Container && w.color == const Color(0xFF0D1117),
+        ),
+      );
+      expect(tester.getRect(footerContainer).bottom, closeTo(860.0, 0.5));
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'catalyst_3560_config_sheet_toggles_routed_port_and_gates_ipv4_fields',
+    (tester) async {
+      final ctrl = WorkspaceController(startTicker: false);
+      final sw3560 = ctrl.addDeviceFromTemplate(
+        'cisco',
+        'cisco_3560',
+        const Offset(100, 100),
+      );
+      addTearDown(ctrl.dispose);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: DeviceConfigSheet(controller: ctrl, device: sw3560),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Routed Port (no switchport)'), findsOneWidget);
+      expect(find.text('IPv4 Address'), findsNothing);
+      expect(find.text('Access'), findsOneWidget);
+
+      await tester.tap(find.text('Routed Port (no switchport)'));
+      await tester.pumpAndSettle();
+
+      expect(sw3560.config.interfaces['FastEthernet0/1']!.isRoutedPort, isTrue);
+      expect(find.textContaining('no switchport'), findsAtLeastNWidgets(1));
+      expect(find.text('IPv4 Address'), findsOneWidget);
+      expect(find.text('Subnet Mask'), findsOneWidget);
+      expect(find.text('Access'), findsNothing);
+
+      await tester.enterText(
+        find.widgetWithText(TextField, 'IPv4 Address'),
+        '10.10.1.1',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Subnet Mask'),
+        '255.255.255.0',
+      );
+      await tester.tap(find.text('Apply IP'));
+      await tester.pumpAndSettle();
+
+      expect(
+        sw3560.config.interfaces['FastEthernet0/1']!.ip,
+        Ipv4Address.parse('10.10.1.1'),
+      );
+    },
+  );
 }

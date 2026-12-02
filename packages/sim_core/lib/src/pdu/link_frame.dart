@@ -69,18 +69,64 @@ final class EthernetFrame extends LinkFrame {
       );
 
   @override
-  Map<String, Map<String, String>> toSectionedHeaderFields() => {
-        'Ethernet II': {
-          'Preamble': '10101010...10101011',
-          'Destination MAC': dstMac.toCiscoString(),
-          'Source MAC': srcMac.toCiscoString(),
-          if (dot1qVlanId != null) '802.1Q TPID': '0x8100',
-          if (dot1qVlanId != null) '802.1Q VLAN ID': '$dot1qVlanId',
-          'Type': '0x${etherType.toRadixString(16).toUpperCase().padLeft(4, '0')}',
-          'FCS': '0x00000000 (Valid)',
+  Map<String, Map<String, String>> toSectionedHeaderFields() {
+    final pidHex = '0x${etherType.toRadixString(16).toUpperCase().padLeft(4, '0')}';
+    return switch (payload.protocolType) {
+      ProtocolType.stp => {
+          'IEEE 802.3': _l2Section(
+            lengthOrTypeLabel: 'Length',
+            lengthOrTypeValue: '0x0026 (38 bytes)',
+          ),
+          'IEEE 802.2 LLC': {
+            'DSAP': '0x42 (STP)',
+            'SSAP': '0x42 (STP)',
+            'Control': '0x03',
+          },
+          ...payload.toHeaderSections(),
         },
-        ...payload.toHeaderSections(),
+      ProtocolType.cdp || ProtocolType.dtp => {
+          'IEEE 802.3': _l2Section(
+            lengthOrTypeLabel: 'Length',
+            lengthOrTypeValue: _snapLengthLabel(),
+          ),
+          'IEEE 802.2 LLC / SNAP': {
+            'DSAP': '0xAA',
+            'SSAP': '0xAA',
+            'Control': '0x03',
+            'OUI': '0x00000C (Cisco)',
+            'PID': pidHex,
+          },
+          ...payload.toHeaderSections(),
+        },
+      _ => {
+          'Ethernet II': _l2Section(
+            lengthOrTypeLabel: 'Type',
+            lengthOrTypeValue: pidHex,
+          ),
+          ...payload.toHeaderSections(),
+        },
+    };
+  }
+
+  Map<String, String> _l2Section({
+    required String lengthOrTypeLabel,
+    required String lengthOrTypeValue,
+  }) =>
+      {
+        'Preamble': '10101010...10101011',
+        'Destination MAC': dstMac.toCiscoString(),
+        'Source MAC': srcMac.toCiscoString(),
+        if (dot1qVlanId != null) '802.1Q TPID': '0x8100',
+        if (dot1qVlanId != null) '802.1Q VLAN ID': '$dot1qVlanId',
+        lengthOrTypeLabel: lengthOrTypeValue,
+        'FCS': '0x00000000 (Valid)',
       };
+
+  String _snapLengthLabel() {
+    final len = payload.protocolType == ProtocolType.cdp ? 64 : 42;
+    final hex = len.toRadixString(16).toUpperCase().padLeft(4, '0');
+    return '0x$hex ($len bytes)';
+  }
 }
 
 /// Point-to-point Cisco HDLC frame used on Serial WAN links (no MAC addresses, no ARP).

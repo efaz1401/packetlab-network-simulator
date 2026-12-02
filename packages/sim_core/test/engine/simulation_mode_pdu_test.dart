@@ -65,4 +65,124 @@ void main() {
     expect(lab.engine.historyLog.length, 1000);
     expect(lab.engine.bufferFull, isTrue);
   });
+
+  test(
+    'stp_and_cdp_frames_render_ieee_802_3_llc_headers_not_ethernet_ii',
+    () {
+      final srcMac = MacAddress.forPort('sw0', 'FastEthernet0/1');
+      final stpFrame = EthernetFrame(
+        srcMac: srcMac,
+        dstMac: BpduPacket.multicastMac,
+        etherType: BpduPacket.etherTypeValue,
+        payload: BpduPacket(
+          rootPriority: 32769,
+          rootMac: srcMac,
+          rootPathCost: 0,
+          senderPriority: 32769,
+          senderMac: srcMac,
+          senderPortIndex: 1,
+        ),
+      );
+      final stpSections = stpFrame.toSectionedHeaderFields();
+      expect(stpSections.containsKey('Ethernet II'), isFalse);
+      expect(stpSections.keys, containsAll(['IEEE 802.3', 'IEEE 802.2 LLC', 'STP']));
+      expect(
+        stpSections['IEEE 802.3']!.keys,
+        containsAll(['Preamble', 'Destination MAC', 'Source MAC', 'Length', 'FCS']),
+      );
+      expect(stpSections['IEEE 802.2 LLC'], {
+        'DSAP': '0x42 (STP)',
+        'SSAP': '0x42 (STP)',
+        'Control': '0x03',
+      });
+
+      final taggedStp = stpFrame.withVlanTag(10).toSectionedHeaderFields();
+      expect(taggedStp['IEEE 802.3']!['802.1Q TPID'], '0x8100');
+      expect(taggedStp['IEEE 802.3']!['802.1Q VLAN ID'], '10');
+
+      final cdpFrame = EthernetFrame(
+        srcMac: srcMac,
+        dstMac: CdpPacket.multicastMac,
+        etherType: CdpPacket.etherTypeValue,
+        payload: const CdpPacket(
+          deviceId: 'sw0',
+          hostname: 'Switch0',
+          portId: 'FastEthernet0/1',
+          platform: 'cisco_2960',
+        ),
+      );
+      final cdpSections = cdpFrame.toSectionedHeaderFields();
+      expect(cdpSections.containsKey('Ethernet II'), isFalse);
+      expect(
+        cdpSections.keys,
+        containsAll(['IEEE 802.3', 'IEEE 802.2 LLC / SNAP', 'CDP']),
+      );
+      expect(cdpSections['IEEE 802.2 LLC / SNAP'], {
+        'DSAP': '0xAA',
+        'SSAP': '0xAA',
+        'Control': '0x03',
+        'OUI': '0x00000C (Cisco)',
+        'PID': '0x2000',
+      });
+
+      final dtpFrame = EthernetFrame(
+        srcMac: srcMac,
+        dstMac: DtpPacket.multicastMac,
+        etherType: DtpPacket.etherTypeValue,
+        payload: const DtpPacket(
+          adminMode: SwitchportMode.dynamicAuto,
+          nonegotiate: false,
+        ),
+      );
+      final dtpSections = dtpFrame.toSectionedHeaderFields();
+      expect(dtpSections.containsKey('Ethernet II'), isFalse);
+      expect(
+        dtpSections.keys,
+        containsAll(['IEEE 802.3', 'IEEE 802.2 LLC / SNAP', 'DTP']),
+      );
+      expect(dtpSections['IEEE 802.2 LLC / SNAP'], {
+        'DSAP': '0xAA',
+        'SSAP': '0xAA',
+        'Control': '0x03',
+        'OUI': '0x00000C (Cisco)',
+        'PID': '0x2004',
+      });
+
+      final arpFrame = EthernetFrame(
+        srcMac: MacAddress.forPort('pc0', 'FastEthernet0'),
+        dstMac: MacAddress.broadcast,
+        etherType: 0x0806,
+        payload: ArpPacket(
+          isRequest: true,
+          senderMac: MacAddress.forPort('pc0', 'FastEthernet0'),
+          senderIp: Ipv4Address.parse('192.168.1.10'),
+          targetMac: MacAddress.zero,
+          targetIp: Ipv4Address.parse('192.168.1.1'),
+        ),
+      );
+      final arpSections = arpFrame.toSectionedHeaderFields();
+      expect(arpSections.keys, containsAll(['Ethernet II', 'ARP']));
+      expect(arpSections.containsKey('IEEE 802.3'), isFalse);
+
+      final ipv4Frame = EthernetFrame(
+        srcMac: MacAddress.forPort('pc0', 'FastEthernet0'),
+        dstMac: MacAddress.forPort('pc1', 'FastEthernet0'),
+        etherType: 0x0800,
+        payload: Ipv4Packet(
+          srcIp: Ipv4Address.parse('192.168.1.10'),
+          dstIp: Ipv4Address.parse('192.168.1.11'),
+          ttl: 128,
+          protocol: 1,
+          payload: const IcmpPacket(
+            type: IcmpPacket.typeEchoRequest,
+            identifier: 1,
+            sequence: 1,
+          ),
+        ),
+      );
+      final ipv4Sections = ipv4Frame.toSectionedHeaderFields();
+      expect(ipv4Sections.keys, containsAll(['Ethernet II', 'IPv4', 'ICMP']));
+      expect(ipv4Sections.containsKey('IEEE 802.3'), isFalse);
+    },
+  );
 }

@@ -155,4 +155,68 @@ void main() {
       ctrl.dispose();
     },
   );
+
+  testWidgets(
+    'renders side-by-side 2-pane OSI layout in landscape with active details immediately visible',
+    (tester) async {
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+      tester.view.physicalSize = const Size(800, 360);
+      tester.view.devicePixelRatio = 1.0;
+
+      final evt = FrameEvent(
+        id: 'e_land',
+        timestampMs: 0,
+        protocol: ProtocolType.arp,
+        lastDeviceId: null,
+        atDeviceId: 'pc0',
+        ingressPortName: null,
+        egressPortNames: const ['FastEthernet0'],
+        inboundFrame: null,
+        outboundFrame: sampleFrame,
+        inLayers: const [],
+        outLayers: const [
+          OsiLayerStep(
+            layerNumber: 2,
+            summary: 'Ethernet II Header',
+            details: ['ARP Request broadcast'],
+            action: OsiAction.encapsulate,
+          ),
+          OsiLayerStep(
+            layerNumber: 1,
+            summary: 'Port FastEthernet0',
+            details: ['Transmits frame'],
+            action: OsiAction.transmit,
+          ),
+        ],
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: FractionallySizedBox(
+              heightFactor: 0.85,
+              child: PduInspectorSheet(event: evt),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final inLayersRect = tester.getRect(find.text('In Layers'));
+      final outLayersRect = tester.getRect(find.text('Out Layers'));
+      final detailFinder = find.text('ARP Request broadcast');
+      expect(detailFinder, findsOneWidget);
+      final detailRect = tester.getRect(detailFinder);
+
+      // Active details appear in the right pane beside the left OSI stack, visible without scrolling.
+      expect(detailRect.left, greaterThan(outLayersRect.right));
+      expect(detailRect.left, greaterThan(inLayersRect.right));
+      expect(detailRect.top, greaterThanOrEqualTo(0));
+      expect(detailRect.bottom, lessThanOrEqualTo(360));
+      expect(tester.takeException(), isNull);
+    },
+  );
 }

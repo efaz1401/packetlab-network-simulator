@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 import 'package:cli_framework/cli_framework.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:sim_core/sim_core.dart';
 
 import '../state/workspace_controller.dart';
@@ -15,22 +16,31 @@ class IosTerminalSheet extends StatefulWidget {
     required this.controller,
     required this.device,
     this.embedded = false,
+    this.autoFocus = true,
   });
 
   final WorkspaceController controller;
   final DeviceNode device;
   final bool embedded;
+  final bool autoFocus;
 
   @override
   State<IosTerminalSheet> createState() => _IosTerminalSheetState();
 }
 
 class _IosTerminalSheetState extends State<IosTerminalSheet> {
+  static const double _minFontSize = 9.0;
+  static const double _maxFontSize = 16.0;
+
   late final TerminalSession _session;
   final TextEditingController _input = TextEditingController();
   final ScrollController _scroll = ScrollController();
   final FocusNode _focus = FocusNode();
   StreamSubscription<void>? _sub;
+  double _fontSize = 11.5;
+  bool _wrapLines = false;
+  bool _copiedNotice = false;
+  Timer? _copiedTimer;
 
   @override
   void initState() {
@@ -41,16 +51,43 @@ class _IosTerminalSheetState extends State<IosTerminalSheet> {
       setState(() {});
       _scrollToBottom();
     });
-    WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToBottom());
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _scrollToBottom();
+      if (!widget.embedded && widget.autoFocus) {
+        _focus.requestFocus();
+      }
+    });
   }
 
   @override
   void dispose() {
+    _copiedTimer?.cancel();
     _sub?.cancel();
     _input.dispose();
     _scroll.dispose();
     _focus.dispose();
     super.dispose();
+  }
+
+  void _adjustFontSize(double delta) {
+    setState(() {
+      _fontSize = (_fontSize + delta).clamp(_minFontSize, _maxFontSize);
+    });
+  }
+
+  Future<void> _copyOutput() async {
+    await Clipboard.setData(
+      ClipboardData(text: _session.outputLines.join('\n')),
+    );
+    if (!mounted) return;
+    _copiedTimer?.cancel();
+    setState(() => _copiedNotice = true);
+    _copiedTimer = Timer(const Duration(seconds: 2), () {
+      if (mounted) {
+        setState(() => _copiedNotice = false);
+      }
+    });
   }
 
   void _scrollToBottom() {
@@ -178,6 +215,7 @@ class _IosTerminalSheetState extends State<IosTerminalSheet> {
         final usableHeight =
             available.isFinite ? (available - effectiveBottom) : double.infinity;
         final compact = usableHeight < 210.0;
+        final narrowHeader = constraints.maxWidth < 430.0;
         return Padding(
           padding: EdgeInsets.only(bottom: effectiveBottom),
           child: Material(
@@ -188,6 +226,7 @@ class _IosTerminalSheetState extends State<IosTerminalSheet> {
             clipBehavior: Clip.antiAlias,
             child: SafeArea(
               top: !widget.embedded,
+              bottom: false,
               child: Column(
                 children: [
                   // Compact header (hidden automatically in cramped landscape + keyboard)
@@ -195,8 +234,8 @@ class _IosTerminalSheetState extends State<IosTerminalSheet> {
                     Container(
                       color: const Color(0xFF161B22),
                       padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 6,
+                        horizontal: 10,
+                        vertical: 4,
                       ),
                       child: Row(
                         children: [
@@ -205,7 +244,7 @@ class _IosTerminalSheetState extends State<IosTerminalSheet> {
                             color: Color(0xFF58A6FF),
                             size: 18,
                           ),
-                          const SizedBox(width: 8),
+                          const SizedBox(width: 6),
                           Expanded(
                             child: Text(
                               '${WorkspaceController.friendlyNameOf(widget.device)} — IOS CLI',
@@ -217,17 +256,129 @@ class _IosTerminalSheetState extends State<IosTerminalSheet> {
                               overflow: TextOverflow.ellipsis,
                             ),
                           ),
-                          TextButton.icon(
-                            onPressed: jobRunning ? null : _showPasteDialog,
-                            icon: const Icon(Icons.paste, size: 16),
-                            label: const Text('Paste'),
+                          Tooltip(
+                            message: 'Decrease font size',
+                            child: TextButton(
+                              style: TextButton.styleFrom(
+                                minimumSize: const Size(28, 32),
+                                padding: const EdgeInsets.symmetric(horizontal: 5),
+                                foregroundColor: Colors.white70,
+                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                              ),
+                              onPressed: _fontSize > _minFontSize
+                                  ? () => _adjustFontSize(-1.0)
+                                  : null,
+                              child: const Text(
+                                'A-',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
                           ),
+                          Tooltip(
+                            message: 'Increase font size',
+                            child: TextButton(
+                              style: TextButton.styleFrom(
+                                minimumSize: const Size(28, 32),
+                                padding: const EdgeInsets.symmetric(horizontal: 5),
+                                foregroundColor: Colors.white70,
+                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                              ),
+                              onPressed: _fontSize < _maxFontSize
+                                  ? () => _adjustFontSize(1.0)
+                                  : null,
+                              child: const Text(
+                                'A+',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                          ),
+                          IconButton(
+                            tooltip: _wrapLines
+                                ? 'Disable line wrap'
+                                : 'Wrap long lines',
+                            visualDensity: VisualDensity.compact,
+                            constraints: const BoxConstraints(
+                              minWidth: 32,
+                              minHeight: 32,
+                            ),
+                            padding: EdgeInsets.zero,
+                            icon: Icon(
+                              _wrapLines ? Icons.wrap_text : Icons.subject,
+                              size: 18,
+                              color: _wrapLines
+                                  ? const Color(0xFF58A6FF)
+                                  : Colors.white70,
+                            ),
+                            onPressed: () =>
+                                setState(() => _wrapLines = !_wrapLines),
+                          ),
+                          IconButton(
+                            tooltip: 'Copy output',
+                            visualDensity: VisualDensity.compact,
+                            constraints: const BoxConstraints(
+                              minWidth: 32,
+                              minHeight: 32,
+                            ),
+                            padding: EdgeInsets.zero,
+                            icon: Icon(
+                              _copiedNotice ? Icons.check : Icons.copy,
+                              size: 17,
+                              color: _copiedNotice
+                                  ? const Color(0xFF7EE787)
+                                  : Colors.white70,
+                            ),
+                            onPressed: _copyOutput,
+                          ),
+                          if (narrowHeader)
+                            IconButton(
+                              tooltip: 'Paste',
+                              visualDensity: VisualDensity.compact,
+                              constraints: const BoxConstraints(
+                                minWidth: 32,
+                                minHeight: 32,
+                              ),
+                              padding: EdgeInsets.zero,
+                              icon: Icon(
+                                Icons.paste,
+                                size: 17,
+                                color: jobRunning
+                                    ? Colors.white24
+                                    : Colors.white70,
+                              ),
+                              onPressed: jobRunning ? null : _showPasteDialog,
+                            )
+                          else
+                            TextButton.icon(
+                              style: TextButton.styleFrom(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 6,
+                                ),
+                                minimumSize: const Size(0, 32),
+                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                              ),
+                              onPressed: jobRunning ? null : _showPasteDialog,
+                              icon: const Icon(Icons.paste, size: 15),
+                              label: const Text('Paste'),
+                            ),
                           if (!widget.embedded)
                             IconButton(
                               tooltip: 'Close CLI',
+                              visualDensity: VisualDensity.compact,
+                              constraints: const BoxConstraints(
+                                minWidth: 32,
+                                minHeight: 32,
+                              ),
+                              padding: EdgeInsets.zero,
                               icon: const Icon(
                                 Icons.close,
                                 color: Colors.white70,
+                                size: 20,
                               ),
                               onPressed: () => Navigator.of(context).pop(),
                             ),
@@ -236,19 +387,37 @@ class _IosTerminalSheetState extends State<IosTerminalSheet> {
                     ),
               // Scrollback output
               Expanded(
-                child: ListView.builder(
-                  controller: _scroll,
-                  padding: const EdgeInsets.all(10),
-                  itemCount: _session.outputLines.length,
-                  itemBuilder: (_, idx) => SelectableText(
-                    _session.outputLines[idx],
-                    style: const TextStyle(
-                      fontFamily: 'monospace',
-                      fontSize: 12.5,
-                      height: 1.32,
-                      color: Color(0xFFE6EDF3),
+                child: Stack(
+                  children: [
+                    Positioned.fill(
+                      child: SelectionArea(
+                        child: _buildScrollback(context),
+                      ),
                     ),
-                  ),
+                    if (_copiedNotice)
+                      Positioned(
+                        top: 8,
+                        right: 10,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 4,
+                          ),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFF238636),
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: const Text(
+                            'Copied',
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
                 ),
               ),
               // Prompt + command input row
@@ -307,63 +476,72 @@ class _IosTerminalSheetState extends State<IosTerminalSheet> {
               // Pinned mobile CLI accessory bar
               Container(
                 color: const Color(0xFF21262D),
-                height: compact ? 36 : 44,
-                child: ListView(
-                  scrollDirection: Axis.horizontal,
-                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
-                  children: [
-                    _AccessoryKey(
-                      label: 'Tab',
-                      onTap: jobRunning ? null : _handleTab,
+                child: SafeArea(
+                  top: false,
+                  bottom: !widget.embedded && effectiveBottom == 0,
+                  child: SizedBox(
+                    height: compact ? 38 : 48,
+                    child: ListView(
+                      scrollDirection: Axis.horizontal,
+                      padding: EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: compact ? 3 : 6,
+                      ),
+                      children: [
+                        _AccessoryKey(
+                          label: 'Tab',
+                          onTap: jobRunning ? null : _handleTab,
+                        ),
+                        _AccessoryKey(
+                          label: '?',
+                          onTap: jobRunning ? null : _handleQuestion,
+                        ),
+                        _AccessoryKey(
+                          label: '/',
+                          onTap: jobRunning ? null : () => _insertChar('/'),
+                        ),
+                        _AccessoryKey(
+                          label: '↑',
+                          onTap: jobRunning ? null : _historyUp,
+                        ),
+                        _AccessoryKey(
+                          label: '↓',
+                          onTap: jobRunning ? null : _historyDown,
+                        ),
+                        _AccessoryKey(
+                          label: 'Ctrl+C',
+                          danger: true,
+                          onTap: () {
+                            _session.ctrlC();
+                            setState(() {});
+                          },
+                        ),
+                        _AccessoryKey(
+                          label: 'Ctrl+Z',
+                          onTap: () {
+                            _session.ctrlZ();
+                            setState(() {});
+                          },
+                        ),
+                        _AccessoryKey(
+                          label: 'conf t',
+                          onTap: jobRunning ? null : () => _runMacro('conf t'),
+                        ),
+                        _AccessoryKey(
+                          label: 'no shut',
+                          onTap: jobRunning ? null : () => _runMacro('no shut'),
+                        ),
+                        _AccessoryKey(
+                          label: 'sh ip int br',
+                          onTap: jobRunning ? null : () => _runMacro('sh ip int br'),
+                        ),
+                        _AccessoryKey(
+                          label: 'do wr',
+                          onTap: jobRunning ? null : () => _runMacro('do wr'),
+                        ),
+                      ],
                     ),
-                    _AccessoryKey(
-                      label: '?',
-                      onTap: jobRunning ? null : _handleQuestion,
-                    ),
-                    _AccessoryKey(
-                      label: '/',
-                      onTap: jobRunning ? null : () => _insertChar('/'),
-                    ),
-                    _AccessoryKey(
-                      label: '↑',
-                      onTap: jobRunning ? null : _historyUp,
-                    ),
-                    _AccessoryKey(
-                      label: '↓',
-                      onTap: jobRunning ? null : _historyDown,
-                    ),
-                    _AccessoryKey(
-                      label: 'Ctrl+C',
-                      danger: true,
-                      onTap: () {
-                        _session.ctrlC();
-                        setState(() {});
-                      },
-                    ),
-                    _AccessoryKey(
-                      label: 'Ctrl+Z',
-                      onTap: () {
-                        _session.ctrlZ();
-                        setState(() {});
-                      },
-                    ),
-                    _AccessoryKey(
-                      label: 'conf t',
-                      onTap: jobRunning ? null : () => _runMacro('conf t'),
-                    ),
-                    _AccessoryKey(
-                      label: 'no shut',
-                      onTap: jobRunning ? null : () => _runMacro('no shut'),
-                    ),
-                    _AccessoryKey(
-                      label: 'sh ip int br',
-                      onTap: jobRunning ? null : () => _runMacro('sh ip int br'),
-                    ),
-                    _AccessoryKey(
-                      label: 'do wr',
-                      onTap: jobRunning ? null : () => _runMacro('do wr'),
-                    ),
-                  ],
+                  ),
                 ),
               ),
             ],
@@ -372,6 +550,52 @@ class _IosTerminalSheetState extends State<IosTerminalSheet> {
       ),
         );
       },
+    );
+  }
+
+  Widget _buildScrollback(BuildContext context) {
+    final outputStyle = TextStyle(
+      fontFamily: 'monospace',
+      fontSize: _fontSize,
+      height: 1.32,
+      color: const Color(0xFFE6EDF3),
+    );
+    if (_wrapLines) {
+      return ListView.builder(
+        controller: _scroll,
+        padding: const EdgeInsets.all(10),
+        itemCount: _session.outputLines.length,
+        itemBuilder: (_, idx) => Text(
+          _session.outputLines[idx],
+          softWrap: true,
+          style: outputStyle,
+        ),
+      );
+    }
+    return LayoutBuilder(
+      builder: (context, outConstraints) => SingleChildScrollView(
+        controller: _scroll,
+        padding: const EdgeInsets.all(10),
+        child: SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              minWidth: math.max(0.0, outConstraints.maxWidth - 20),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                for (final line in _session.outputLines)
+                  Text(
+                    line,
+                    softWrap: false,
+                    style: outputStyle,
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

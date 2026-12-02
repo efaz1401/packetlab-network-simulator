@@ -140,11 +140,13 @@ class _DeviceConfigSheetState extends State<DeviceConfigSheet> {
   @override
   Widget build(BuildContext context) {
     final cfg = widget.device.config.interfaces[_selectedIface];
+    final vlanIds = widget.device.config.vlans.keys.toList()..sort();
     return SafeArea(
+      bottom: false,
       child: Column(
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 10, 8, 4),
+            padding: const EdgeInsets.fromLTRB(16, 4, 8, 4),
             child: Row(
               children: [
                 Expanded(
@@ -252,7 +254,21 @@ class _DeviceConfigSheetState extends State<DeviceConfigSheet> {
                         up ? 'no shutdown' : 'shutdown',
                       ]),
                     ),
-                    if (_isRouter || cfg.isSvi) ...[
+                    if (widget.device.role == DeviceRole.l3Switch &&
+                        !cfg.isSvi &&
+                        !cfg.isLoopback)
+                      SwitchListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: const Text('Routed Port (no switchport)'),
+                        value: cfg.isRoutedPort,
+                        onChanged: (routed) => _dispatchConfig([
+                          'interface $_selectedIface',
+                          routed ? 'no switchport' : 'switchport',
+                        ]),
+                      ),
+                    if (widget.device.role == DeviceRole.router ||
+                        cfg.isSvi ||
+                        cfg.isRoutedPort) ...[
                       Row(
                         children: [
                           Expanded(
@@ -329,6 +345,37 @@ class _DeviceConfigSheetState extends State<DeviceConfigSheet> {
                           ),
                         ],
                       ),
+                      if (cfg.mode == SwitchportMode.access) ...[
+                        const SizedBox(height: 10),
+                        _buildVlanDropdown(
+                          keyPrefix: 'access_vlan',
+                          label: 'Access VLAN',
+                          selectedVlan: cfg.accessVlan,
+                          vlanIds: vlanIds,
+                          onSelected: (vid) => _dispatchConfig([
+                            'interface $_selectedIface',
+                            'switchport access vlan $vid',
+                          ]),
+                        ),
+                      ],
+                      if (cfg.mode == SwitchportMode.trunk) ...[
+                        const SizedBox(height: 10),
+                        _buildVlanDropdown(
+                          keyPrefix: 'native_vlan',
+                          label: 'Native VLAN',
+                          selectedVlan: cfg.nativeVlan,
+                          vlanIds: vlanIds,
+                          onSelected: (vid) => _dispatchConfig([
+                            'interface $_selectedIface',
+                            'switchport trunk native vlan $vid',
+                          ]),
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          'Allowed VLANs: ${cfg.trunkAllowed == null ? 'All (1-1005)' : (cfg.trunkAllowed!.toList()..sort()).join(', ')}',
+                          style: Theme.of(context).textTheme.bodySmall,
+                        ),
+                      ],
                     ],
                   ],
                 ],
@@ -380,6 +427,25 @@ class _DeviceConfigSheetState extends State<DeviceConfigSheet> {
                         },
                         child: const Text('Add'),
                       ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
+                    children: [
+                      for (final vid in vlanIds)
+                        Chip(
+                          label: Text(
+                            'VLAN $vid (${widget.device.config.vlans[vid]})',
+                          ),
+                          onDeleted: vid == 1
+                              ? null
+                              : () => _dispatchConfig(['no vlan $vid']),
+                          deleteButtonTooltipMessage: vid == 1
+                              ? null
+                              : 'Delete VLAN $vid',
+                        ),
                     ],
                   ),
                 ],
@@ -464,41 +530,84 @@ class _DeviceConfigSheetState extends State<DeviceConfigSheet> {
           // Live Equivalent IOS Commands box
           Container(
             width: double.infinity,
-            height: 88,
             color: const Color(0xFF0D1117),
-            padding: const EdgeInsets.all(8),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text(
-                  'Equivalent IOS Commands',
-                  style: TextStyle(
-                    color: Color(0xFF58A6FF),
-                    fontSize: 10,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-                const SizedBox(height: 4),
-                Expanded(
-                  child: SingleChildScrollView(
-                    reverse: true,
-                    child: Text(
-                      _iosLog.isEmpty
-                          ? '// Edits made here run directly in IOS CLI'
-                          : _iosLog.join('\n'),
-                      style: const TextStyle(
-                        fontFamily: 'monospace',
-                        fontSize: 11,
-                        color: Color(0xFFE6EDF3),
+            child: SafeArea(
+              top: false,
+              child: SizedBox(
+                height: 88,
+                child: Padding(
+                  padding: const EdgeInsets.all(8),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'Equivalent IOS Commands',
+                        style: TextStyle(
+                          color: Color(0xFF58A6FF),
+                          fontSize: 10,
+                          fontWeight: FontWeight.w600,
+                        ),
                       ),
-                    ),
+                      const SizedBox(height: 4),
+                      Expanded(
+                        child: SingleChildScrollView(
+                          reverse: true,
+                          child: Text(
+                            _iosLog.isEmpty
+                                ? '// Edits made here run directly in IOS CLI'
+                                : _iosLog.join('\n'),
+                            style: const TextStyle(
+                              fontFamily: 'monospace',
+                              fontSize: 11,
+                              color: Color(0xFFE6EDF3),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
-              ],
+              ),
             ),
           ),
         ],
       ),
+    );
+  }
+
+  Widget _buildVlanDropdown({
+    required String keyPrefix,
+    required String label,
+    required int selectedVlan,
+    required List<int> vlanIds,
+    required ValueChanged<int> onSelected,
+  }) {
+    final hasSelected = vlanIds.contains(selectedVlan);
+    return DropdownButtonFormField<int>(
+      key: ValueKey(
+        '${keyPrefix}_${_selectedIface}_${selectedVlan}_${vlanIds.join("_")}',
+      ),
+      initialValue: hasSelected ? selectedVlan : null,
+      isExpanded: true,
+      decoration: InputDecoration(
+        labelText: label,
+        border: const OutlineInputBorder(),
+        isDense: true,
+      ),
+      hint: hasSelected ? null : Text('VLAN $selectedVlan'),
+      items: [
+        for (final vid in vlanIds)
+          DropdownMenuItem(
+            value: vid,
+            child: Text(
+              'VLAN $vid (${widget.device.config.vlans[vid]})',
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+      ],
+      onChanged: (vid) {
+        if (vid != null) onSelected(vid);
+      },
     );
   }
 }

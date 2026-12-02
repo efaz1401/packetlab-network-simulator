@@ -6,6 +6,8 @@ import '../state/workspace_controller.dart';
 
 /// Live tabbed device inspection tables (`ARP`, `Routing`, `MAC Table`,
 /// `VLANs`, `STP`, `CDP`, `OSPF`).
+enum _DeviceTableKind { arp, routing, mac, vlans, stp, cdp, ospf }
+
 class DeviceTablesSheet extends StatelessWidget {
   const DeviceTablesSheet({
     super.key,
@@ -16,43 +18,72 @@ class DeviceTablesSheet extends StatelessWidget {
   final WorkspaceController controller;
   final DeviceNode device;
 
+  List<_DeviceTableKind> get _tableKinds => switch (device.role) {
+    DeviceRole.l2Switch => const [
+      _DeviceTableKind.mac,
+      _DeviceTableKind.stp,
+      _DeviceTableKind.vlans,
+      _DeviceTableKind.cdp,
+      _DeviceTableKind.arp,
+    ],
+    DeviceRole.l3Switch => const [
+      _DeviceTableKind.routing,
+      _DeviceTableKind.mac,
+      _DeviceTableKind.vlans,
+      _DeviceTableKind.stp,
+      _DeviceTableKind.arp,
+      _DeviceTableKind.ospf,
+      _DeviceTableKind.cdp,
+    ],
+    DeviceRole.router => const [
+      _DeviceTableKind.routing,
+      _DeviceTableKind.arp,
+      _DeviceTableKind.ospf,
+      _DeviceTableKind.cdp,
+    ],
+    DeviceRole.pc || DeviceRole.server || DeviceRole.hub => const [
+      _DeviceTableKind.arp,
+      _DeviceTableKind.routing,
+    ],
+  };
+
+  String _tabTitle(_DeviceTableKind kind) => switch (kind) {
+    _DeviceTableKind.arp => 'ARP',
+    _DeviceTableKind.routing => 'Routing',
+    _DeviceTableKind.mac => 'MAC Table',
+    _DeviceTableKind.vlans => 'VLANs',
+    _DeviceTableKind.stp => 'STP',
+    _DeviceTableKind.cdp => 'CDP',
+    _DeviceTableKind.ospf => 'OSPF',
+  };
+
+  Widget _tabView(BuildContext context, _DeviceTableKind kind) =>
+      switch (kind) {
+        _DeviceTableKind.arp => _buildArpTab(),
+        _DeviceTableKind.routing => _buildRoutingTab(context),
+        _DeviceTableKind.mac => _buildMacTab(),
+        _DeviceTableKind.vlans => _buildVlanTab(),
+        _DeviceTableKind.stp => _buildStpTab(),
+        _DeviceTableKind.cdp => _buildCdpTab(),
+        _DeviceTableKind.ospf => _buildOspfTab(),
+      };
+
   @override
   Widget build(BuildContext context) {
-    final isSwitch =
-        device.role == DeviceRole.l2Switch ||
-        device.role == DeviceRole.l3Switch;
-    final isRouter =
-        device.role == DeviceRole.router || device.role == DeviceRole.l3Switch;
-
-    final tabs = <Tab>[
-      const Tab(text: 'ARP'),
-      const Tab(text: 'Routing'),
-      if (isSwitch) const Tab(text: 'MAC Table'),
-      if (isSwitch) const Tab(text: 'VLANs'),
-      if (isSwitch) const Tab(text: 'STP'),
-      if (isSwitch || isRouter) const Tab(text: 'CDP'),
-      if (isRouter) const Tab(text: 'OSPF'),
-    ];
+    final kinds = _tableKinds;
+    final tabs = [for (final k in kinds) Tab(text: _tabTitle(k))];
 
     return DefaultTabController(
       length: tabs.length,
       child: ListenableBuilder(
         listenable: controller,
         builder: (context, _) {
-          final views = <Widget>[
-            _buildArpTab(),
-            _buildRoutingTab(context),
-            if (isSwitch) _buildMacTab(),
-            if (isSwitch) _buildVlanTab(),
-            if (isSwitch) _buildStpTab(),
-            if (isSwitch || isRouter) _buildCdpTab(),
-            if (isRouter) _buildOspfTab(),
-          ];
+          final views = [for (final k in kinds) _tabView(context, k)];
           return SafeArea(
             child: Column(
               children: [
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 10, 8, 4),
+                  padding: const EdgeInsets.fromLTRB(16, 4, 8, 4),
                   child: Row(
                     children: [
                       Expanded(
@@ -70,7 +101,11 @@ class DeviceTablesSheet extends StatelessWidget {
                     ],
                   ),
                 ),
-                TabBar(isScrollable: true, tabs: tabs),
+                TabBar(
+                  isScrollable: true,
+                  tabAlignment: TabAlignment.start,
+                  tabs: tabs,
+                ),
                 Expanded(child: TabBarView(children: views)),
               ],
             ),

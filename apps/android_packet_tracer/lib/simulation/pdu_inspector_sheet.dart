@@ -112,155 +112,226 @@ class _PduInspectorSheetState extends State<PduInspectorSheet> {
   }
 
   Widget _buildOsiTab(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
     final current =
         _orderedSteps.isEmpty ? null : _orderedSteps[_selectedIdx];
     final unlocked = !_challengeMode || _unlockedSteps.contains(_selectedIdx);
 
-    return ListView(
-      padding: const EdgeInsets.all(14),
-      children: [
-        Wrap(
-          spacing: 8,
-          runSpacing: 6,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
-            FilterChip(
-              label: const Text('Challenge Me'),
-              selected: _challengeMode,
-              onSelected: (v) => setState(() {
-                _challengeMode = v;
-                _quizFeedback = null;
-              }),
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        if (constraints.maxWidth >= 600) {
+          return Padding(
+            padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _buildOsiControls(compact: true),
+                const SizedBox(height: 8),
+                Expanded(
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(
+                        flex: 5,
+                        child: SingleChildScrollView(
+                          child: _buildLayerStacks(context),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        flex: 6,
+                        child: SingleChildScrollView(
+                          child: current == null
+                              ? const SizedBox.shrink()
+                              : _buildLayerDetailsCard(
+                                  context,
+                                  current,
+                                  unlocked,
+                                  compact: true,
+                                ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
             ),
-            if (_orderedSteps.length > 1) ...[
-              OutlinedButton(
-                onPressed: _selectedIdx > 0
-                    ? () => setState(() {
-                          _selectedIdx--;
-                          _quizFeedback = null;
-                        })
-                    : null,
-                child: const Text('<< Prev Layer'),
+          );
+        }
+        return ListView(
+          padding: const EdgeInsets.all(14),
+          children: [
+            _buildOsiControls(),
+            const SizedBox(height: 10),
+            _buildLayerStacks(context),
+            const SizedBox(height: 12),
+            if (current != null)
+              _buildLayerDetailsCard(context, current, unlocked),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _buildOsiControls({bool compact = false}) {
+    final buttonStyle = compact
+        ? OutlinedButton.styleFrom(
+            visualDensity: VisualDensity.compact,
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+          )
+        : null;
+    return Wrap(
+      spacing: 8,
+      runSpacing: 6,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        FilterChip(
+          label: const Text('Challenge Me'),
+          visualDensity: compact ? VisualDensity.compact : VisualDensity.standard,
+          materialTapTargetSize: compact
+              ? MaterialTapTargetSize.shrinkWrap
+              : MaterialTapTargetSize.padded,
+          selected: _challengeMode,
+          onSelected: (v) => setState(() {
+            _challengeMode = v;
+            _quizFeedback = null;
+          }),
+        ),
+        if (_orderedSteps.length > 1) ...[
+          OutlinedButton(
+            style: buttonStyle,
+            onPressed: _selectedIdx > 0
+                ? () => setState(() {
+                    _selectedIdx--;
+                    _quizFeedback = null;
+                  })
+                : null,
+            child: const Text('<< Prev Layer'),
+          ),
+          OutlinedButton(
+            style: buttonStyle,
+            onPressed: _selectedIdx < _orderedSteps.length - 1
+                ? () => setState(() {
+                    _selectedIdx++;
+                    _quizFeedback = null;
+                  })
+                : null,
+            child: const Text('Next Layer >>'),
+          ),
+        ],
+      ],
+    );
+  }
+
+  Widget _buildLayerStacks(BuildContext context) => Row(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Expanded(
+        child: _buildLayerColumn(
+          context,
+          title: 'In Layers',
+          direction: 'In',
+          steps: widget.event.inLayers,
+        ),
+      ),
+      const SizedBox(width: 10),
+      Expanded(
+        child: _buildLayerColumn(
+          context,
+          title: 'Out Layers',
+          direction: 'Out',
+          steps: widget.event.outLayers,
+        ),
+      ),
+    ],
+  );
+
+  Widget _buildLayerDetailsCard(
+    BuildContext context,
+    ({String direction, OsiLayerStep step}) current,
+    bool unlocked, {
+    bool compact = false,
+  }) {
+    final scheme = Theme.of(context).colorScheme;
+    return Card(
+      margin: EdgeInsets.zero,
+      color: scheme.surfaceContainerLow,
+      child: Padding(
+        padding: EdgeInsets.all(compact ? 10 : 12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              '${current.direction} Layer ${current.step.layerNumber}: ${current.step.summary}',
+              style: Theme.of(context).textTheme.titleSmall,
+            ),
+            SizedBox(height: compact ? 4 : 6),
+            if (unlocked) ...[
+              Chip(
+                visualDensity: VisualDensity.compact,
+                materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                label: Text(
+                  'Action: ${_labelForAction(current.step.action)}',
+                ),
               ),
-              OutlinedButton(
-                onPressed: _selectedIdx < _orderedSteps.length - 1
-                    ? () => setState(() {
-                          _selectedIdx++;
-                          _quizFeedback = null;
-                        })
-                    : null,
-                child: const Text('Next Layer >>'),
+              SizedBox(height: compact ? 4 : 6),
+              for (final line in current.step.details)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 4),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text('• '),
+                      Expanded(child: Text(line)),
+                    ],
+                  ),
+                ),
+            ] else ...[
+              Text(
+                'Quiz: What action does $_deviceLabel take at Layer ${current.step.layerNumber}?',
+                style: TextStyle(
+                  fontWeight: FontWeight.w600,
+                  color: scheme.primary,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  for (final (act, label) in _actionLabels)
+                    FilledButton.tonal(
+                      onPressed: () {
+                        if (act == current.step.action) {
+                          setState(() {
+                            _unlockedSteps.add(_selectedIdx);
+                            _quizFeedback = 'Correct! ($label)';
+                          });
+                        } else {
+                          setState(() {
+                            _quizFeedback =
+                                'Not quite ($label). Try another OSI action.';
+                          });
+                        }
+                      },
+                      child: Text(label),
+                    ),
+                ],
+              ),
+            ],
+            if (_quizFeedback != null) ...[
+              const SizedBox(height: 8),
+              Text(
+                _quizFeedback!,
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: unlocked ? Colors.green.shade700 : scheme.error,
+                ),
               ),
             ],
           ],
         ),
-        const SizedBox(height: 12),
-        // Two-column In Layers / Out Layers OSI stack overview
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Expanded(
-              child: _buildLayerColumn(
-                context,
-                title: 'In Layers',
-                direction: 'In',
-                steps: widget.event.inLayers,
-              ),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: _buildLayerColumn(
-                context,
-                title: 'Out Layers',
-                direction: 'Out',
-                steps: widget.event.outLayers,
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 14),
-        if (current != null)
-          Card(
-            color: scheme.surfaceContainerLow,
-            child: Padding(
-              padding: const EdgeInsets.all(12),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    '${current.direction} Layer ${current.step.layerNumber}: ${current.step.summary}',
-                    style: Theme.of(context).textTheme.titleSmall,
-                  ),
-                  const SizedBox(height: 8),
-                  if (unlocked) ...[
-                    Chip(
-                      visualDensity: VisualDensity.compact,
-                      label: Text(
-                        'Action: ${_labelForAction(current.step.action)}',
-                      ),
-                    ),
-                    const SizedBox(height: 6),
-                    for (final line in current.step.details)
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: 4),
-                        child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            const Text('• '),
-                            Expanded(child: Text(line)),
-                          ],
-                        ),
-                      ),
-                  ] else ...[
-                    Text(
-                      'Quiz: What action does $_deviceLabel take at Layer ${current.step.layerNumber}?',
-                      style: TextStyle(
-                        fontWeight: FontWeight.w600,
-                        color: scheme.primary,
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    Wrap(
-                      spacing: 6,
-                      runSpacing: 6,
-                      children: [
-                        for (final (act, label) in _actionLabels)
-                          FilledButton.tonal(
-                            onPressed: () {
-                              if (act == current.step.action) {
-                                setState(() {
-                                  _unlockedSteps.add(_selectedIdx);
-                                  _quizFeedback = 'Correct! ($label)';
-                                });
-                              } else {
-                                setState(() {
-                                  _quizFeedback =
-                                      'Not quite ($label). Try another OSI action.';
-                                });
-                              }
-                            },
-                            child: Text(label),
-                          ),
-                      ],
-                    ),
-                  ],
-                  if (_quizFeedback != null) ...[
-                    const SizedBox(height: 8),
-                    Text(
-                      _quizFeedback!,
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                        color: unlocked ? Colors.green.shade700 : scheme.error,
-                      ),
-                    ),
-                  ],
-                ],
-              ),
-            ),
-          ),
-      ],
+      ),
     );
   }
 
@@ -310,16 +381,21 @@ class _PduInspectorSheetState extends State<PduInspectorSheet> {
                           ? scheme.primaryContainer
                           : (step != null
                                 ? scheme.secondaryContainer.withValues(
-                                    alpha: 0.45,
+                                    alpha: 0.7,
                                   )
                                 : scheme.surfaceContainerHighest.withValues(
-                                    alpha: 0.35,
+                                    alpha: 0.25,
                                   )),
                       borderRadius: BorderRadius.circular(6),
                       border: Border.all(
+                        width: selected ? 1.5 : 1.0,
                         color: selected
                             ? scheme.primary
-                            : scheme.outlineVariant,
+                            : (step != null
+                                  ? scheme.outline.withValues(alpha: 0.55)
+                                  : scheme.outlineVariant.withValues(
+                                      alpha: 0.45,
+                                    )),
                       ),
                     ),
                     child: Text(
@@ -328,10 +404,12 @@ class _PduInspectorSheetState extends State<PduInspectorSheet> {
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         fontSize: 11,
-                        fontWeight: selected ? FontWeight.w700 : FontWeight.normal,
+                        fontWeight: selected
+                            ? FontWeight.w700
+                            : (step != null ? FontWeight.w500 : FontWeight.normal),
                         color: step != null
                             ? scheme.onSurface
-                            : scheme.onSurfaceVariant.withValues(alpha: 0.6),
+                            : scheme.onSurfaceVariant.withValues(alpha: 0.45),
                       ),
                     ),
                   ),
