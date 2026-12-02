@@ -189,11 +189,16 @@ final class ArpModule implements ProtocolModule {
     }
 
     if (arp.isRequest) {
-      if (myIp != null && arp.targetIp == myIp) {
+      final isNatAlias = ifaceCfg?.natRole == NatRole.outside &&
+          (dev.role == DeviceRole.router ||
+              (dev.role == DeviceRole.l3Switch && dev.config.ipRouting)) &&
+          dev.config.staticNatRules.any((r) => r.insideGlobal == arp.targetIp);
+      if ((myIp != null && arp.targetIp == myIp) || isNatAlias) {
+        final replyIp = (myIp != null && arp.targetIp == myIp) ? myIp : arp.targetIp;
         final reply = ArpPacket(
           isRequest: false,
           senderMac: myMac,
-          senderIp: myIp,
+          senderIp: replyIp,
           targetMac: arp.senderMac,
           targetIp: arp.senderIp,
         );
@@ -210,8 +215,10 @@ final class ArpModule implements ProtocolModule {
         final outLayers = <OsiLayerStep>[
           OsiLayerStep(
             layerNumber: 2,
-            summary: 'ARP Reply: $myIp is at ${myMac.toCiscoString()}',
-            details: ['Target IP $myIp matches $ifaceName. Sending unicast ARP Reply to ${arp.senderIp}.'],
+            summary: 'ARP Reply: $replyIp is at ${myMac.toCiscoString()}',
+            details: [
+              'Target IP $replyIp matches $ifaceName${isNatAlias ? ' (NAT alias)' : ''}. Sending unicast ARP Reply to ${arp.senderIp}.',
+            ],
             action: OsiAction.encapsulate,
           ),
           OsiLayerStep(

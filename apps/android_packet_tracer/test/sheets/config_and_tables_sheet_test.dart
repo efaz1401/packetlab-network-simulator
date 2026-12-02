@@ -149,6 +149,7 @@ void main() {
         'ARP',
         'OSPF',
         'CDP',
+        'NAT',
       ]);
 
       final pc0 = ctrl.addDeviceFromTemplate(
@@ -454,6 +455,122 @@ void main() {
       await tester.tap(find.text('Save NVRAM'));
       await tester.pumpAndSettle();
       expect(r0.startupConfig?.hostname, 'R-LOCKED');
+    },
+  );
+
+  testWidgets(
+    'nat_config_round_trips_through_apt_json_and_router_tables_sheet_displays_nat_tab',
+    (tester) async {
+      final ctrl = WorkspaceController(startTicker: false);
+      addTearDown(ctrl.dispose);
+
+      final pc0 = ctrl.addDeviceFromTemplate(
+        'cisco',
+        'generic_pc',
+        const Offset(60, 120),
+      );
+      final r0 = ctrl.addDeviceFromTemplate(
+        'cisco',
+        'cisco_1941',
+        const Offset(220, 120),
+      );
+      final srv0 = ctrl.addDeviceFromTemplate(
+        'cisco',
+        'generic_server',
+        const Offset(380, 120),
+      );
+      ctrl.connectPorts(
+        PortRef(pc0.id, 'FastEthernet0'),
+        PortRef(r0.id, 'GigabitEthernet0/0'),
+        CableType.copperCross,
+      );
+      ctrl.connectPorts(
+        PortRef(r0.id, 'GigabitEthernet0/1'),
+        PortRef(srv0.id, 'FastEthernet0'),
+        CableType.copperCross,
+      );
+
+      pc0.config.interfaces['FastEthernet0']!
+        ..ip = Ipv4Address.parse('192.168.1.10')
+        ..mask = SubnetMask.fromPrefixLength(24)
+        ..adminUp = true;
+      pc0.config.host = HostIpConfig(gateway: Ipv4Address.parse('192.168.1.1'));
+
+      srv0.config.interfaces['FastEthernet0']!
+        ..ip = Ipv4Address.parse('203.0.113.10')
+        ..mask = SubnetMask.fromPrefixLength(24)
+        ..adminUp = true;
+      srv0.config.host = HostIpConfig();
+      ctrl.topology.recomputeLinkStates();
+
+      final r0Term = ctrl.terminalFor(r0.id);
+      for (final cmd in [
+        'en',
+        'conf t',
+        'int g0/0',
+        'ip add 192.168.1.1 255.255.255.0',
+        'ip nat inside',
+        'no shut',
+        'exit',
+        'int g0/1',
+        'ip add 203.0.113.1 255.255.255.0',
+        'ip nat outside',
+        'no shut',
+        'exit',
+        'access-list 1 permit 192.168.1.0 0.0.0.255',
+        'ip nat inside source static 192.168.1.50 203.0.113.50',
+        'ip nat inside source list 1 interface g0/1 overload',
+        'end',
+      ]) {
+        r0Term.executeLine(cmd);
+      }
+
+      // Trigger PAT translation via ping from pc0 to srv0.
+      final ping = ctrl.engine.startPing(
+        pc0.id,
+        Ipv4Address.parse('203.0.113.10'),
+        count: 3,
+      );
+      ctrl.engine.runUntil(() => ping.isDone);
+      expect(ping.result.received, greaterThanOrEqualTo(2));
+
+      // Verify .apt.json round-trip preserves NAT roles, static NAT, and PAT overload rules.
+      final encoded = AptJsonSerializer.encode(
+        AptDocument(title: 'NAT Sheet Lab', topology: ctrl.topology),
+      );
+      final decoded = AptJsonSerializer.decode(
+        encoded,
+        deviceFactory: (m) => ctrl.registry.byId(m['vendorId']! as String)!.instantiate(
+          m['modelId']! as String,
+          id: m['id']! as String,
+          displayName: (m['displayName'] as String?) ?? (m['id']! as String),
+          x: ((m['x'] as num?) ?? 0).toDouble(),
+          y: ((m['y'] as num?) ?? 0).toDouble(),
+        ),
+      );
+      final decodedR0 = decoded.topology.devices[r0.id]!;
+      expect(decodedR0.config.interfaces['GigabitEthernet0/0']?.natRole, NatRole.inside);
+      expect(decodedR0.config.interfaces['GigabitEthernet0/1']?.natRole, NatRole.outside);
+      expect(decodedR0.config.staticNatRules, hasLength(1));
+      expect(decodedR0.config.patRules, hasLength(1));
+
+      // Verify Router DeviceTablesSheet exposes NAT tab with static + live PAT entries.
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(body: DeviceTablesSheet(controller: ctrl, device: r0)),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('NAT'), findsOneWidget);
+      await tester.tap(find.text('NAT'));
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('192.168.1.50'), findsAtLeastNWidgets(1));
+      expect(find.textContaining('203.0.113.50'), findsAtLeastNWidgets(1));
+      expect(find.textContaining('192.168.1.10:'), findsAtLeastNWidgets(1));
+      expect(find.textContaining('203.0.113.1:'), findsAtLeastNWidgets(1));
+      expect(find.textContaining('Hits:'), findsOneWidget);
     },
   );
 }

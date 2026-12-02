@@ -5,8 +5,8 @@ import 'package:vendor_cisco/vendor_cisco.dart';
 import '../state/workspace_controller.dart';
 
 /// Live tabbed device inspection tables (`ARP`, `Routing`, `MAC Table`,
-/// `VLANs`, `STP`, `CDP`, `OSPF`).
-enum _DeviceTableKind { arp, routing, mac, vlans, stp, cdp, ospf }
+/// `VLANs`, `STP`, `CDP`, `OSPF`, `NAT`).
+enum _DeviceTableKind { arp, routing, mac, vlans, stp, cdp, ospf, nat }
 
 class DeviceTablesSheet extends StatelessWidget {
   const DeviceTablesSheet({
@@ -34,11 +34,13 @@ class DeviceTablesSheet extends StatelessWidget {
       _DeviceTableKind.arp,
       _DeviceTableKind.ospf,
       _DeviceTableKind.cdp,
+      _DeviceTableKind.nat,
     ],
     DeviceRole.router => const [
       _DeviceTableKind.routing,
       _DeviceTableKind.arp,
       _DeviceTableKind.ospf,
+      _DeviceTableKind.nat,
       _DeviceTableKind.cdp,
     ],
     DeviceRole.pc || DeviceRole.server || DeviceRole.hub => const [
@@ -55,6 +57,7 @@ class DeviceTablesSheet extends StatelessWidget {
     _DeviceTableKind.stp => 'STP',
     _DeviceTableKind.cdp => 'CDP',
     _DeviceTableKind.ospf => 'OSPF',
+    _DeviceTableKind.nat => 'NAT',
   };
 
   Widget _tabView(BuildContext context, _DeviceTableKind kind) =>
@@ -66,6 +69,7 @@ class DeviceTablesSheet extends StatelessWidget {
         _DeviceTableKind.stp => _buildStpTab(),
         _DeviceTableKind.cdp => _buildCdpTab(),
         _DeviceTableKind.ospf => _buildOspfTab(),
+        _DeviceTableKind.nat => _buildNatTab(),
       };
 
   @override
@@ -303,6 +307,86 @@ class DeviceTablesSheet extends StatelessWidget {
           subtitle: Text('Peer ${n.peerIp} on ${n.interfaceName}'),
         );
       },
+    );
+  }
+
+  Widget _buildNatTab() {
+    final nowMs = controller.engine.clockMs;
+    final staticRules = device.config.staticNatRules;
+    final patRules = device.config.patRules;
+    final dynamicEntries = device.runtime.natTranslations
+        .where((e) => e.isStatic || e.expiresAtMs > nowMs)
+        .toList();
+
+    if (staticRules.isEmpty &&
+        dynamicEntries.isEmpty &&
+        patRules.isEmpty &&
+        device.runtime.natHits == 0 &&
+        device.runtime.natMisses == 0) {
+      return const Center(child: Text('NAT translation table is empty.'));
+    }
+
+    return ListView(
+      padding: const EdgeInsets.all(12),
+      children: [
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Text(
+              'Active: ${staticRules.length + dynamicEntries.length} '
+              '(${staticRules.length} static, ${dynamicEntries.length} dynamic)\n'
+              'Hits: ${device.runtime.natHits}   Misses: ${device.runtime.natMisses}'
+              '${patRules.isEmpty ? '' : '\nPAT Rules: ${patRules.map((r) => 'ACL ${r.aclName} -> ${CiscoInterfaceParser.abbreviate(r.outsideInterface)} overload').join(', ')}'}',
+              style: const TextStyle(fontFamily: 'monospace', fontSize: 12),
+            ),
+          ),
+        ),
+        if (staticRules.isEmpty && dynamicEntries.isEmpty)
+          const Padding(
+            padding: EdgeInsets.only(top: 24),
+            child: Center(child: Text('No active NAT translations.')),
+          ),
+        for (final r in staticRules)
+          ListTile(
+            dense: true,
+            leading: const CircleAvatar(
+              radius: 14,
+              backgroundColor: Colors.deepPurple,
+              child: Text(
+                'S',
+                style: TextStyle(
+                  color: Colors.white,
+                  fontSize: 12,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+            ),
+            title: Text('${r.insideLocal}  <->  ${r.insideGlobal}'),
+            subtitle: const Text('STATIC (1:1 Inside Local <-> Inside Global)'),
+          ),
+        for (final e in dynamicEntries)
+          ListTile(
+            dense: true,
+            leading: CircleAvatar(
+              radius: 14,
+              backgroundColor: Colors.teal,
+              child: Text(
+                e.protocol.toUpperCase(),
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 9,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+            ),
+            title: Text(
+              '${e.insideLocal}:${e.insideLocalPort}  ->  ${e.insideGlobal}:${e.insideGlobalPort}',
+            ),
+            subtitle: Text(
+              '${e.protocol.toUpperCase()}  |  Outside ${e.outsideLocal}:${e.outsidePort}',
+            ),
+          ),
+      ],
     );
   }
 }

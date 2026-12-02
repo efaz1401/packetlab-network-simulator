@@ -20,14 +20,22 @@ final class Ipv4Packet extends PduPayload {
     this.dscp = 0,
   });
 
-  Ipv4Packet withTtl(int nextTtl) => Ipv4Packet(
-        srcIp: srcIp,
-        dstIp: dstIp,
-        ttl: nextTtl,
+  Ipv4Packet copyWith({
+    Ipv4Address? srcIp,
+    Ipv4Address? dstIp,
+    int? ttl,
+    PduPayload? payload,
+  }) =>
+      Ipv4Packet(
+        srcIp: srcIp ?? this.srcIp,
+        dstIp: dstIp ?? this.dstIp,
+        ttl: ttl ?? this.ttl,
         protocol: protocol,
-        payload: payload,
+        payload: payload ?? this.payload,
         dscp: dscp,
       );
+
+  Ipv4Packet withTtl(int nextTtl) => copyWith(ttl: nextTtl);
 
   @override
   ProtocolType get protocolType => payload.protocolType;
@@ -81,6 +89,14 @@ final class IcmpPacket extends PduPayload {
     this.sequence = 0,
     this.originalDstIp,
   });
+
+  IcmpPacket copyWith({int? identifier}) => IcmpPacket(
+        type: type,
+        code: code,
+        identifier: identifier ?? this.identifier,
+        sequence: sequence,
+        originalDstIp: originalDstIp,
+      );
 
   @override
   ProtocolType get protocolType => ProtocolType.icmp;

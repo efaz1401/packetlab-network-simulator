@@ -29,6 +29,10 @@ abstract final class SimConstants {
   static const int hostDefaultTtl = 128;
   static const int ciscoDefaultTtl = 255;
 
+  static const int natIcmpTimeoutMs = 60000;
+  static const int natUdpTimeoutMs = 300000;
+  static const int natTcpTimeoutMs = 86400000;
+
   static const int maxEventsPerStep = 5000;
   static const int maxHistoryEvents = 1000;
 }

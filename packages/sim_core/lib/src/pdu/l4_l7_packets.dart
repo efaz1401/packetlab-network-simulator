@@ -14,6 +14,13 @@ final class UdpDatagram extends PduPayload {
   final int dstPort;
   final PduPayload payload;
 
+  UdpDatagram copyWith({int? srcPort, int? dstPort, PduPayload? payload}) =>
+      UdpDatagram(
+        srcPort: srcPort ?? this.srcPort,
+        dstPort: dstPort ?? this.dstPort,
+        payload: payload ?? this.payload,
+      );
+
   @override
   ProtocolType get protocolType => payload.protocolType == ProtocolType.ethernet
       ? ProtocolType.udp
@@ -59,6 +66,19 @@ final class TcpSegment extends PduPayload {
   final int seq;
   final int ackNum;
   final PduPayload? payload;
+
+  TcpSegment copyWith({int? srcPort, int? dstPort, PduPayload? payload}) =>
+      TcpSegment(
+        srcPort: srcPort ?? this.srcPort,
+        dstPort: dstPort ?? this.dstPort,
+        syn: syn,
+        ack: ack,
+        fin: fin,
+        rst: rst,
+        seq: seq,
+        ackNum: ackNum,
+        payload: payload ?? this.payload,
+      );
 
   String get flagsText {
     final f = <String>[

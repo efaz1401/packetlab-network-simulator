@@ -217,6 +217,31 @@ final class RipRuntime {
   void clear() => learned.clear();
 }
 
+/// Active dynamic/static NAT translation table row.
+final class NatTranslationEntry {
+  final String protocol;
+  final Ipv4Address insideLocal;
+  final int insideLocalPort;
+  final Ipv4Address insideGlobal;
+  final int insideGlobalPort;
+  final Ipv4Address outsideLocal;
+  final int outsidePort;
+  int expiresAtMs;
+  final bool isStatic;
+
+  NatTranslationEntry({
+    required this.protocol,
+    required this.insideLocal,
+    required this.insideLocalPort,
+    required this.insideGlobal,
+    required this.insideGlobalPort,
+    required this.outsideLocal,
+    required this.outsidePort,
+    required this.expiresAtMs,
+    this.isStatic = false,
+  });
+}
+
 /// Volatile runtime state of a device. Never serialized to `.apt.json`.
 final class DeviceRuntime {
   final Map<String, OperationalPortState> ports = <String, OperationalPortState>{};
@@ -231,7 +256,17 @@ final class DeviceRuntime {
   final RipRuntime rip = RipRuntime();
   final OspfRuntime ospf = OspfRuntime();
   final Map<String, Map<int, int>> aclHits = <String, Map<int, int>>{};
+  final List<NatTranslationEntry> natTranslations = <NatTranslationEntry>[];
+  int natHits = 0;
+  int natMisses = 0;
+  int _nextPatPort = 1024;
   String? ipConflictWarning;
+
+  int allocatePatPort() {
+    final port = _nextPatPort++;
+    if (_nextPatPort > 65535) _nextPatPort = 1024;
+    return port;
+  }
 
   OperationalPortState portState(String name) =>
       ports.putIfAbsent(name, OperationalPortState.new);
@@ -249,6 +284,10 @@ final class DeviceRuntime {
     rip.clear();
     ospf.clear();
     aclHits.clear();
+    natTranslations.clear();
+    natHits = 0;
+    natMisses = 0;
+    _nextPatPort = 1024;
     ipConflictWarning = null;
   }
 }

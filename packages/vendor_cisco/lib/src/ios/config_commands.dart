@@ -385,6 +385,7 @@ class CiscoConfigCommands {
             ),
           ],
         ),
+        _natSourceNode(d, remove: false),
       ],
     ),
     CommandNode.keyword(
@@ -769,6 +770,7 @@ class CiscoConfigCommands {
                 ),
               ],
             ),
+            _natSourceNode(d, remove: true),
           ],
         ),
         CommandNode.keyword(
@@ -917,6 +919,22 @@ class CiscoConfigCommands {
                   handler: (_, args) => _setAccessGroup(d, args['acl']!, inbound: false),
                 ),
               ],
+            ),
+          ],
+        ),
+        CommandNode.keyword(
+          'nat',
+          help: 'NAT interface commands',
+          children: [
+            CommandNode.keyword(
+              'inside',
+              help: 'Inside interface for address translation',
+              handler: (_, _) => _setNatRole(d, NatRole.inside),
+            ),
+            CommandNode.keyword(
+              'outside',
+              help: 'Outside interface for address translation',
+              handler: (_, _) => _setNatRole(d, NatRole.outside),
             ),
           ],
         ),
@@ -1280,6 +1298,22 @@ class CiscoConfigCommands {
                       handler: (_, args) => _clearAccessGroup(d, args['acl']!, inbound: false),
                     ),
                   ],
+                ),
+              ],
+            ),
+            CommandNode.keyword(
+              'nat',
+              help: 'NAT interface commands',
+              children: [
+                CommandNode.keyword(
+                  'inside',
+                  help: 'Remove inside NAT role',
+                  handler: (_, _) => _clearNatRole(d, NatRole.inside),
+                ),
+                CommandNode.keyword(
+                  'outside',
+                  help: 'Remove outside NAT role',
+                  handler: (_, _) => _clearNatRole(d, NatRole.outside),
                 ),
               ],
             ),
@@ -2276,6 +2310,201 @@ class CiscoConfigCommands {
           cfg.aclOut = null;
         }
       }
+    }
+    return '';
+  }
+
+  static CommandNode _natSourceNode(
+    CiscoIosDialect d, {
+    required bool remove,
+  }) =>
+      CommandNode.keyword(
+        'nat',
+        help: 'NAT configuration commands',
+        children: [
+          CommandNode.keyword(
+            'inside',
+            help: 'Inside address translation',
+            children: [
+              CommandNode.keyword(
+                'source',
+                help: 'Source address translation',
+                children: [
+                  CommandNode.keyword(
+                    'static',
+                    help: 'Specify static local->global mapping',
+                    children: [
+                      CommandNode.arg(
+                        'localIp',
+                        kind: ArgKind.ipv4,
+                        help: 'Inside local IP address',
+                        children: [
+                          CommandNode.arg(
+                            'globalIp',
+                            kind: ArgKind.ipv4,
+                            help: 'Inside global IP address',
+                            handler: (_, args) => _mutateStaticNat(
+                              d,
+                              args['localIp']!,
+                              args['globalIp']!,
+                              remove: remove,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                  CommandNode.keyword(
+                    'list',
+                    help: 'Specify access list describing local addresses',
+                    children: [
+                      CommandNode.arg(
+                        'acl',
+                        help: 'Access list number or name',
+                        children: [
+                          CommandNode.keyword(
+                            'interface',
+                            help: 'Specify interface for global address',
+                            children: [
+                              CommandNode.arg(
+                                'iface',
+                                help: 'Interface name',
+                                handler: remove
+                                    ? (_, args) => _mutatePatOverload(
+                                          d,
+                                          args['acl']!,
+                                          args['iface']!,
+                                          remove: true,
+                                        )
+                                    : null,
+                                children: [
+                                  CommandNode.keyword(
+                                    'overload',
+                                    help: 'Overload an address translation',
+                                    handler: (_, args) => _mutatePatOverload(
+                                      d,
+                                      args['acl']!,
+                                      args['iface']!,
+                                      remove: remove,
+                                    ),
+                                  ),
+                                  CommandNode.arg(
+                                    'ifaceNum',
+                                    help: 'Interface number',
+                                    handler: remove
+                                        ? (_, args) => _mutatePatOverload(
+                                              d,
+                                              args['acl']!,
+                                              '${args['iface']!}${args['ifaceNum']!}',
+                                              remove: true,
+                                            )
+                                        : null,
+                                    children: [
+                                      CommandNode.keyword(
+                                        'overload',
+                                        help: 'Overload an address translation',
+                                        handler: (_, args) => _mutatePatOverload(
+                                          d,
+                                          args['acl']!,
+                                          '${args['iface']!}${args['ifaceNum']!}',
+                                          remove: remove,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ],
+      );
+
+  static String _setNatRole(CiscoIosDialect d, NatRole role) {
+    if (d.device.role == DeviceRole.l2Switch) {
+      return "% Invalid input detected at '^' marker.";
+    }
+    for (final name in d.targetInterfaces) {
+      d.device.config.interfaces[name]?.natRole = role;
+    }
+    return '';
+  }
+
+  static String _clearNatRole(CiscoIosDialect d, NatRole expected) {
+    for (final name in d.targetInterfaces) {
+      final cfg = d.device.config.interfaces[name];
+      if (cfg != null && cfg.natRole == expected) {
+        cfg.natRole = NatRole.none;
+      }
+    }
+    return '';
+  }
+
+  static String _mutateStaticNat(
+    CiscoIosDialect d,
+    String localStr,
+    String globalStr, {
+    required bool remove,
+  }) {
+    if (d.device.role == DeviceRole.l2Switch) {
+      return "% Invalid input detected at '^' marker.";
+    }
+    final localIp = Ipv4Address.parse(localStr);
+    final globalIp = Ipv4Address.parse(globalStr);
+    final rule = StaticNatRule(insideLocal: localIp, insideGlobal: globalIp);
+    if (remove) {
+      d.device.config.staticNatRules.remove(rule);
+      d.device.runtime.natTranslations.removeWhere(
+        (e) =>
+            e.isStatic &&
+            e.insideLocal == localIp &&
+            e.insideGlobal == globalIp,
+      );
+      return '';
+    }
+    if (d.device.config.staticNatRules.contains(rule)) return '';
+    if (d.device.config.staticNatRules.any(
+      (r) => r.insideLocal == localIp || r.insideGlobal == globalIp,
+    )) {
+      return '% Similar static entry already exists';
+    }
+    d.device.config.staticNatRules.add(rule);
+    return '';
+  }
+
+  static String _mutatePatOverload(
+    CiscoIosDialect d,
+    String aclName,
+    String rawIface, {
+    required bool remove,
+  }) {
+    if (d.device.role == DeviceRole.l2Switch) {
+      return "% Invalid input detected at '^' marker.";
+    }
+    final resolved = CiscoInterfaceParser.resolve(d.device, rawIface);
+    if (resolved == null) {
+      return "% Invalid input detected at '^' marker.";
+    }
+    final rule = PatOverloadRule(aclName: aclName, outsideInterface: resolved);
+    if (remove) {
+      d.device.config.patRules.remove(rule);
+      final outIp = d.device.config.interfaces[resolved]?.ip;
+      if (outIp != null) {
+        d.device.runtime.natTranslations.removeWhere(
+          (e) => !e.isStatic && e.insideGlobal == outIp,
+        );
+      }
+      return '';
+    }
+    if (!d.device.config.patRules.contains(rule)) {
+      d.device.config.patRules.add(rule);
     }
     return '';
   }

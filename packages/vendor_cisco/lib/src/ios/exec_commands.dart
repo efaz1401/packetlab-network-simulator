@@ -196,6 +196,34 @@ class CiscoExecCommands {
             ),
           ],
         ),
+        CommandNode.keyword(
+          'ip',
+          help: 'Clear IP state',
+          children: [
+            CommandNode.keyword(
+              'nat',
+              help: 'Clear NAT',
+              children: [
+                CommandNode.keyword(
+                  'translation',
+                  help: 'Delete dynamic translation',
+                  children: [
+                    CommandNode.keyword(
+                      '*',
+                      help: 'Delete all dynamic translations',
+                      handler: (_, _) {
+                        d.device.runtime.natTranslations.removeWhere(
+                          (e) => !e.isStatic,
+                        );
+                        return '';
+                      },
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ],
+        ),
       ],
     ),
   ]);
@@ -320,6 +348,22 @@ class CiscoExecCommands {
               'name',
               help: 'Access list number or name',
               handler: (_, args) => showAccessLists(d.device, filter: args['name']),
+            ),
+          ],
+        ),
+        CommandNode.keyword(
+          'nat',
+          help: 'NAT information',
+          children: [
+            CommandNode.keyword(
+              'translations',
+              help: 'Translation entries',
+              handler: (_, _) => showIpNatTranslations(d.device, d.engine.clockMs),
+            ),
+            CommandNode.keyword(
+              'statistics',
+              help: 'Translation statistics',
+              handler: (_, _) => showIpNatStatistics(d.device, d.engine.clockMs),
             ),
           ],
         ),
@@ -1033,6 +1077,84 @@ class CiscoExecCommands {
         b.writeln('    $seq $ruleText$suffix');
       }
     }
+    return b.toString().trimRight();
+  }
+
+  static String showIpNatTranslations(DeviceNode device, int nowMs) {
+    NatModule.pruneExpired(device, nowMs);
+    final staticRules = device.config.staticNatRules;
+    final dynamicEntries = device.runtime.natTranslations;
+    if (staticRules.isEmpty && dynamicEntries.isEmpty) return '';
+
+    final b = StringBuffer();
+    b.writeln(
+      '${'Pro'.padRight(5)}'
+      '${'Inside global'.padRight(22)}'
+      '${'Inside local'.padRight(22)}'
+      '${'Outside local'.padRight(22)}'
+      'Outside global',
+    );
+    for (final e in dynamicEntries) {
+      final ig = e.insideGlobalPort > 0
+          ? '${e.insideGlobal}:${e.insideGlobalPort}'
+          : '${e.insideGlobal}';
+      final il = e.insideLocalPort > 0
+          ? '${e.insideLocal}:${e.insideLocalPort}'
+          : '${e.insideLocal}';
+      final ol = e.outsidePort > 0
+          ? '${e.outsideLocal}:${e.outsidePort}'
+          : '${e.outsideLocal}';
+      b.writeln(
+        '${e.protocol.padRight(5)}'
+        '${ig.padRight(22)}'
+        '${il.padRight(22)}'
+        '${ol.padRight(22)}'
+        '$ol',
+      );
+    }
+    for (final r in staticRules) {
+      b.writeln(
+        '${'---'.padRight(5)}'
+        '${r.insideGlobal.toString().padRight(22)}'
+        '${r.insideLocal.toString().padRight(22)}'
+        '${'---'.padRight(22)}'
+        '---',
+      );
+    }
+    return b.toString().trimRight();
+  }
+
+  static String showIpNatStatistics(DeviceNode device, int nowMs) {
+    NatModule.pruneExpired(device, nowMs);
+    final staticCount = device.config.staticNatRules.length;
+    final dynamicCount = device.runtime.natTranslations.length;
+    final extendedCount =
+        device.runtime.natTranslations.where((e) => !e.isStatic).length;
+    final total = staticCount + dynamicCount;
+
+    final ordered = _orderedInterfaceNames(device);
+    final outside = [
+      for (final name in ordered)
+        if (device.config.interfaces[name]?.natRole == NatRole.outside) name,
+    ];
+    final inside = [
+      for (final name in ordered)
+        if (device.config.interfaces[name]?.natRole == NatRole.inside) name,
+    ];
+
+    final b = StringBuffer();
+    b.writeln(
+      'Total active translations: $total ($staticCount static, $dynamicCount dynamic; $extendedCount extended)',
+    );
+    b.writeln('Outside interfaces:');
+    for (final name in outside) {
+      b.writeln('  $name');
+    }
+    b.writeln('Inside interfaces:');
+    for (final name in inside) {
+      b.writeln('  $name');
+    }
+    b.writeln('Hits: ${device.runtime.natHits}  Misses: ${device.runtime.natMisses}');
     return b.toString().trimRight();
   }
 

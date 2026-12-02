@@ -9,6 +9,7 @@ import '../pdu/ipv4_icmp_packet.dart';
 import '../pdu/link_frame.dart';
 import '../routing/routing_table.dart';
 import 'acl_evaluator.dart';
+import 'nat_module.dart';
 import 'protocol_module.dart';
 
 /// Layer 3 IPv4 forwarding, local delivery, Serial HDLC framing bypass, and L4 demultiplexing.
@@ -121,20 +122,38 @@ final class Ipv4Module implements ProtocolModule {
       inAclPermitNote = _aclPermitNote('Inbound', res);
     }
 
+    // Outside -> Inside NAT (runs after inbound ACL, before local delivery & routing).
+    final natInSteps = <OsiLayerStep>[];
+    final inPkt = NatModule.translateOutsideToInside(
+      dev,
+      ingressIface,
+      pkt,
+      engine,
+      natInSteps,
+    );
+    final natInDetails = [
+      for (final s in natInSteps.where((s) => s.layerNumber == 3)) ...s.details,
+    ];
+    final natInExtraLayers = [
+      for (final s in natInSteps.where((s) => s.layerNumber != 3)) s,
+    ];
+
     // Check local delivery (own interface IP, directed/limited broadcast, or multicast).
-    if (_isLocalDestination(dev, ingressIface, pkt.dstIp)) {
+    if (_isLocalDestination(dev, ingressIface, inPkt.dstIp)) {
       inLayers.add(
         OsiLayerStep(
           layerNumber: 3,
-          summary: 'IP Header: Src ${pkt.srcIp} >> Dst ${pkt.dstIp}',
+          summary: 'IP Header: Src ${inPkt.srcIp} >> Dst ${inPkt.dstIp}',
           details: [
-            'Destination IP ${pkt.dstIp} matches ${dev.config.hostname}. Decapsulating to protocol ${pkt.protocol}.',
+            'Destination IP ${inPkt.dstIp} matches ${dev.config.hostname}. Decapsulating to protocol ${inPkt.protocol}.',
             if (inAclPermitNote != null) inAclPermitNote,
+            ...natInDetails,
           ],
           action: OsiAction.deEncapsulate,
         ),
       );
-      _deliverLocal(dev, ingressIface, frame, pkt, engine, inLayers);
+      inLayers.addAll(natInExtraLayers);
+      _deliverLocal(dev, ingressIface, frame, inPkt, engine, inLayers);
       return;
     }
 
@@ -142,7 +161,7 @@ final class Ipv4Module implements ProtocolModule {
         (dev.role == DeviceRole.l3Switch && dev.config.ipRouting);
     if (!canRoute) {
       engine.recordFrameEvent(
-        protocol: pkt.protocolType,
+        protocol: inPkt.protocolType,
         lastDeviceId: peerId,
         atDeviceId: dev.id,
         ingressPortName: physPort,
@@ -152,7 +171,7 @@ final class Ipv4Module implements ProtocolModule {
           OsiLayerStep(
             layerNumber: 3,
             summary: 'IP Destination Mismatch (Host)',
-            details: ['${dev.config.hostname} is not a router; dropping packet for ${pkt.dstIp}.'],
+            details: ['${dev.config.hostname} is not a router; dropping packet for ${inPkt.dstIp}.'],
             action: OsiAction.drop,
           ),
         ],
@@ -163,18 +182,22 @@ final class Ipv4Module implements ProtocolModule {
     }
 
     // Decrement TTL before routing.
-    final nextTtl = pkt.ttl - 1;
+    final nextTtl = inPkt.ttl - 1;
     if (nextTtl <= 0) {
       inLayers.add(
         OsiLayerStep(
           layerNumber: 3,
           summary: 'IP TTL Expired (TTL=0)',
-          details: ['Packet TTL reached 0 on ${dev.config.hostname}; dropping and sending ICMP Time Exceeded.'],
+          details: [
+            'Packet TTL reached 0 on ${dev.config.hostname}; dropping and sending ICMP Time Exceeded.',
+            ...natInDetails,
+          ],
           action: OsiAction.drop,
         ),
       );
+      inLayers.addAll(natInExtraLayers);
       engine.recordFrameEvent(
-        protocol: pkt.protocolType,
+        protocol: inPkt.protocolType,
         lastDeviceId: peerId,
         atDeviceId: dev.id,
         ingressPortName: physPort,
@@ -183,13 +206,13 @@ final class Ipv4Module implements ProtocolModule {
         dropped: true,
         dropReason: 'TTL exceeded',
       );
-      if (pkt.payload is IcmpPacket) {
-        final orig = pkt.payload as IcmpPacket;
+      if (inPkt.payload is IcmpPacket) {
+        final orig = inPkt.payload as IcmpPacket;
         if (orig.type != IcmpPacket.typeTimeExceeded && orig.type != IcmpPacket.typeDestUnreachable) {
           final myIp = dev.config.interfaces[ingressIface]?.ip;
           sendPacket(
             dev,
-            dstIp: pkt.srcIp,
+            dstIp: inPkt.srcIp,
             srcIpOverride: myIp,
             protocol: 1,
             payload: IcmpPacket(
@@ -197,7 +220,7 @@ final class Ipv4Module implements ProtocolModule {
               code: 0,
               identifier: orig.identifier,
               sequence: orig.sequence,
-              originalDstIp: pkt.dstIp,
+              originalDstIp: inPkt.dstIp,
             ),
             engine: engine,
           );
@@ -207,18 +230,22 @@ final class Ipv4Module implements ProtocolModule {
     }
 
     final rib = RoutingTable.buildFor(dev, engine.topology);
-    final resolved = rib.resolve(pkt.dstIp);
+    final resolved = rib.resolve(inPkt.dstIp);
     if (resolved == null) {
       inLayers.add(
         OsiLayerStep(
           layerNumber: 3,
-          summary: 'No Route to ${pkt.dstIp}',
-          details: ['Routing table lookup failed for ${pkt.dstIp}. Dropping and sending ICMP Unreachable.'],
+          summary: 'No Route to ${inPkt.dstIp}',
+          details: [
+            'Routing table lookup failed for ${inPkt.dstIp}. Dropping and sending ICMP Unreachable.',
+            ...natInDetails,
+          ],
           action: OsiAction.drop,
         ),
       );
+      inLayers.addAll(natInExtraLayers);
       engine.recordFrameEvent(
-        protocol: pkt.protocolType,
+        protocol: inPkt.protocolType,
         lastDeviceId: peerId,
         atDeviceId: dev.id,
         ingressPortName: physPort,
@@ -227,13 +254,13 @@ final class Ipv4Module implements ProtocolModule {
         dropped: true,
         dropReason: 'No route to host',
       );
-      if (pkt.payload is IcmpPacket) {
-        final orig = pkt.payload as IcmpPacket;
+      if (inPkt.payload is IcmpPacket) {
+        final orig = inPkt.payload as IcmpPacket;
         if (orig.type == IcmpPacket.typeEchoRequest) {
           final myIp = dev.config.interfaces[ingressIface]?.ip;
           sendPacket(
             dev,
-            dstIp: pkt.srcIp,
+            dstIp: inPkt.srcIp,
             srcIpOverride: myIp,
             protocol: 1,
             payload: IcmpPacket(
@@ -241,7 +268,7 @@ final class Ipv4Module implements ProtocolModule {
               code: 1,
               identifier: orig.identifier,
               sequence: orig.sequence,
-              originalDstIp: pkt.dstIp,
+              originalDstIp: inPkt.dstIp,
             ),
             engine: engine,
           );
@@ -250,19 +277,37 @@ final class Ipv4Module implements ProtocolModule {
       return;
     }
 
-    final forwarded = pkt.withTtl(nextTtl);
     inLayers.add(
       OsiLayerStep(
         layerNumber: 3,
-        summary: 'IP Lookup: ${pkt.dstIp} via ${resolved.egressInterface}',
+        summary: 'IP Lookup: ${inPkt.dstIp} via ${resolved.egressInterface}',
         details: [
           'Matched ${resolved.route.network}/${resolved.route.mask.prefixLength} (${resolved.route.source.name}).',
           'Decremented TTL to $nextTtl; forwarding to next-hop ${resolved.nextHopIp}.',
           if (inAclPermitNote != null) inAclPermitNote,
+          ...natInDetails,
         ],
         action: OsiAction.transfer,
       ),
     );
+    inLayers.addAll(natInExtraLayers);
+
+    // Inside -> Outside NAT (runs after routing lookup and before outbound ACL).
+    final natOutSteps = <OsiLayerStep>[];
+    final forwarded = NatModule.translateInsideToOutside(
+      dev,
+      ingressIface,
+      resolved.egressInterface,
+      inPkt.withTtl(nextTtl),
+      engine,
+      natOutSteps,
+    );
+    final natOutDetails = [
+      for (final s in natOutSteps.where((s) => s.layerNumber == 3)) ...s.details,
+    ];
+    final natOutExtraLayers = [
+      for (final s in natOutSteps.where((s) => s.layerNumber != 3)) s,
+    ];
 
     final egressCfg = dev.config.interfaces[resolved.egressInterface];
     final egressPhys = egressCfg?.parentInterfaceName ?? resolved.egressInterface;
@@ -280,12 +325,14 @@ final class Ipv4Module implements ProtocolModule {
           inboundFrame: frame,
           inLayers: inLayers,
           outLayers: [
+            ...natOutExtraLayers,
             OsiLayerStep(
               layerNumber: 3,
               summary: 'Outbound ACL ${egressCfg.aclOut} DENIED',
               details: [
                 'Packet Src ${forwarded.srcIp} -> Dst ${forwarded.dstIp} evaluated against outbound ACL ${egressCfg.aclOut} on ${resolved.egressInterface}.',
                 _aclDenyReason(outRes),
+                ...natOutDetails,
               ],
               action: OsiAction.drop,
             ),
@@ -299,12 +346,14 @@ final class Ipv4Module implements ProtocolModule {
     }
 
     final outLayers = <OsiLayerStep>[
+      ...natOutExtraLayers,
       OsiLayerStep(
         layerNumber: 3,
         summary: 'IP Header: Src ${forwarded.srcIp} >> Dst ${forwarded.dstIp} (TTL=$nextTtl)',
         details: [
           'Forwarding out ${resolved.egressInterface} to ${resolved.nextHopIp}.',
           if (outAclPermitNote != null) outAclPermitNote,
+          ...natOutDetails,
         ],
         action: OsiAction.encapsulate,
       ),

@@ -1,6 +1,8 @@
 import '../net/network_types.dart';
 import 'enums.dart';
 
+enum NatRole { none, inside, outside }
+
 /// Immutable hardware specification of a physical port on a device.
 final class PortSpec {
   final String name;
@@ -66,6 +68,7 @@ final class InterfaceConfig {
   bool dot1qNative;
   String? aclIn;
   String? aclOut;
+  NatRole natRole;
 
   InterfaceConfig({
     required this.name,
@@ -88,6 +91,7 @@ final class InterfaceConfig {
     this.dot1qNative = false,
     this.aclIn,
     this.aclOut,
+    this.natRole = NatRole.none,
   });
 
   bool get isSubInterface => name.contains('.');
@@ -124,6 +128,7 @@ final class InterfaceConfig {
         dot1qNative: dot1qNative,
         aclIn: aclIn,
         aclOut: aclOut,
+        natRole: natRole,
       );
 
   Map<String, Object?> toJson() => {
@@ -147,6 +152,7 @@ final class InterfaceConfig {
         if (dot1qNative) 'dot1qNative': true,
         if (aclIn != null) 'aclIn': aclIn,
         if (aclOut != null) 'aclOut': aclOut,
+        if (natRole != NatRole.none) 'natRole': natRole.name,
       };
 
   factory InterfaceConfig.fromJson(Map<String, Object?> json) => InterfaceConfig(
@@ -174,6 +180,9 @@ final class InterfaceConfig {
         dot1qNative: (json['dot1qNative'] as bool?) ?? false,
         aclIn: json['aclIn'] as String?,
         aclOut: json['aclOut'] as String?,
+        natRole: json['natRole'] == null
+            ? NatRole.none
+            : NatRole.values.byName(json['natRole']! as String),
       );
 }
 
@@ -666,6 +675,76 @@ final class AccessListConfig {
       );
 }
 
+/// Static 1:1 NAT mapping (`ip nat inside source static <insideLocal> <insideGlobal>`).
+final class StaticNatRule {
+  final Ipv4Address insideLocal;
+  final Ipv4Address insideGlobal;
+
+  const StaticNatRule({
+    required this.insideLocal,
+    required this.insideGlobal,
+  });
+
+  StaticNatRule copy() => StaticNatRule(
+        insideLocal: insideLocal,
+        insideGlobal: insideGlobal,
+      );
+
+  Map<String, Object?> toJson() => {
+        'insideLocal': insideLocal.toString(),
+        'insideGlobal': insideGlobal.toString(),
+      };
+
+  factory StaticNatRule.fromJson(Map<String, Object?> json) => StaticNatRule(
+        insideLocal: Ipv4Address.parse(json['insideLocal']! as String),
+        insideGlobal: Ipv4Address.parse(json['insideGlobal']! as String),
+      );
+
+  @override
+  bool operator ==(Object other) =>
+      other is StaticNatRule &&
+      other.insideLocal == insideLocal &&
+      other.insideGlobal == insideGlobal;
+
+  @override
+  int get hashCode => Object.hash(insideLocal, insideGlobal);
+}
+
+/// Dynamic PAT Overload rule (`ip nat inside source list <aclName> interface <outsideInterface> overload`).
+final class PatOverloadRule {
+  final String aclName;
+  final String outsideInterface;
+
+  const PatOverloadRule({
+    required this.aclName,
+    required this.outsideInterface,
+  });
+
+  PatOverloadRule copy() => PatOverloadRule(
+        aclName: aclName,
+        outsideInterface: outsideInterface,
+      );
+
+  Map<String, Object?> toJson() => {
+        'aclName': aclName,
+        'outsideInterface': outsideInterface,
+      };
+
+  factory PatOverloadRule.fromJson(Map<String, Object?> json) => PatOverloadRule(
+        aclName: json['aclName']! as String,
+        outsideInterface: json['outsideInterface']! as String,
+      );
+
+  @override
+  bool operator ==(Object other) =>
+      other is PatOverloadRule &&
+      other.aclName == aclName &&
+      other.outsideInterface == outsideInterface;
+
+  @override
+  int get hashCode => Object.hash(aclName, outsideInterface);
+}
+
 /// Complete persistent, vendor-neutral configuration of a device (running-config / startup-config).
 final class DeviceConfig {
   String hostname;
@@ -688,6 +767,8 @@ final class DeviceConfig {
   RipConfig? rip;
   OspfConfig? ospf;
   Map<String, AccessListConfig> accessLists;
+  List<StaticNatRule> staticNatRules;
+  List<PatOverloadRule> patRules;
 
   DeviceConfig({
     required this.hostname,
@@ -710,13 +791,17 @@ final class DeviceConfig {
     this.rip,
     this.ospf,
     Map<String, AccessListConfig>? accessLists,
+    List<StaticNatRule>? staticNatRules,
+    List<PatOverloadRule>? patRules,
   })  : interfaces = interfaces ?? <String, InterfaceConfig>{},
         staticRoutes = staticRoutes ?? <StaticRoute>[],
         lines = lines ?? <String, LineConfig>{'con 0': LineConfig(), 'vty 0 4': LineConfig()},
         vlans = vlans ?? <int, String>{1: 'default'},
         dhcpExcluded = dhcpExcluded ?? <(Ipv4Address, Ipv4Address)>[],
         dhcpPools = dhcpPools ?? <DhcpPoolConfig>[],
-        accessLists = accessLists ?? <String, AccessListConfig>{};
+        accessLists = accessLists ?? <String, AccessListConfig>{},
+        staticNatRules = staticNatRules ?? <StaticNatRule>[],
+        patRules = patRules ?? <PatOverloadRule>[];
 
   DeviceConfig copy() => DeviceConfig(
         hostname: hostname,
@@ -739,6 +824,8 @@ final class DeviceConfig {
         rip: rip?.copy(),
         ospf: ospf?.copy(),
         accessLists: {for (final e in accessLists.entries) e.key: e.value.copy()},
+        staticNatRules: [for (final r in staticNatRules) r.copy()],
+        patRules: [for (final r in patRules) r.copy()],
       );
 
   Map<String, Object?> toJson() => {
@@ -765,6 +852,10 @@ final class DeviceConfig {
         if (ospf != null) 'ospf': ospf!.toJson(),
         if (accessLists.isNotEmpty)
           'accessLists': {for (final e in accessLists.entries) e.key: e.value.toJson()},
+        if (staticNatRules.isNotEmpty)
+          'staticNatRules': [for (final r in staticNatRules) r.toJson()],
+        if (patRules.isNotEmpty)
+          'patRules': [for (final r in patRules) r.toJson()],
       };
 
   factory DeviceConfig.fromJson(Map<String, Object?> json) {
@@ -816,6 +907,14 @@ final class DeviceConfig {
         for (final e in rawAcls.entries)
           e.key: AccessListConfig.fromJson((e.value! as Map).cast<String, Object?>()),
       },
+      staticNatRules: [
+        for (final r in (json['staticNatRules'] as List<Object?>? ?? const []))
+          StaticNatRule.fromJson((r! as Map).cast<String, Object?>()),
+      ],
+      patRules: [
+        for (final r in (json['patRules'] as List<Object?>? ?? const []))
+          PatOverloadRule.fromJson((r! as Map).cast<String, Object?>()),
+      ],
     );
   }
 }

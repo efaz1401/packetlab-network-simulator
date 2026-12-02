@@ -165,6 +165,11 @@ class CiscoRunningConfigRenderer {
       if (iface.helperAddress != null) {
         b.writeln(' ip helper-address ${iface.helperAddress}');
       }
+      if (iface.natRole == NatRole.inside) {
+        b.writeln(' ip nat inside');
+      } else if (iface.natRole == NatRole.outside) {
+        b.writeln(' ip nat outside');
+      }
       if (iface.aclIn != null) {
         b.writeln(' ip access-group ${iface.aclIn} in');
       }
@@ -230,6 +235,20 @@ class CiscoRunningConfigRenderer {
         if (r.nextHop != null) parts.add('${r.nextHop}');
         if (r.ad != 1) parts.add('${r.ad}');
         b.writeln(parts.join(' '));
+      }
+    }
+
+    if (cfg.staticNatRules.isNotEmpty || cfg.patRules.isNotEmpty) {
+      b.writeln('!');
+      for (final r in cfg.staticNatRules) {
+        b.writeln(
+          'ip nat inside source static ${r.insideLocal} ${r.insideGlobal}',
+        );
+      }
+      for (final r in cfg.patRules) {
+        b.writeln(
+          'ip nat inside source list ${r.aclName} interface ${r.outsideInterface} overload',
+        );
       }
     }
 
