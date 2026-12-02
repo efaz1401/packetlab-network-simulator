@@ -98,6 +98,7 @@ final class ArpModule implements ProtocolModule {
         queuedPacket: payload,
         createdAtMs: engine.clockMs,
         dot1qVlanId: dot1qTag,
+        pduTagId: pduTagId,
       );
       dev.runtime.pendingArp.add(pending);
       engine.schedule(SimConstants.arpRetryMs, () {
@@ -315,7 +316,14 @@ final class ArpModule implements ProtocolModule {
             action: OsiAction.transmit,
           ),
         ];
-        _emitEthernet(dev, ifaceName, outFrame, engine, outLayers: outLayers);
+        _emitEthernet(
+          dev,
+          ifaceName,
+          outFrame,
+          engine,
+          outLayers: outLayers,
+          pduTagId: pending.pduTagId,
+        );
       }
     }
   }

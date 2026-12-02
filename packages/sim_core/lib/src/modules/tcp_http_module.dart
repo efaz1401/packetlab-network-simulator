@@ -200,12 +200,16 @@ final class _PendingHttpClient {
     required this.dstIp,
     required this.hostHeader,
     required this.path,
+    required this.dstPort,
+    this.pduTagId,
   });
 
   final HttpGetJob job;
   final Ipv4Address dstIp;
   final String hostHeader;
   final String path;
+  final int dstPort;
+  final String? pduTagId;
   bool handshakeDone = false;
 }
 
@@ -245,8 +249,11 @@ final class TcpHttpModule implements ProtocolModule {
   HttpGetJob startHttpGet(
     DeviceNode dev,
     String rawUrl,
-    SimulationEngine engine,
-  ) {
+    SimulationEngine engine, {
+    int? srcPortOverride,
+    int? dstPortOverride,
+    String? pduTagId,
+  }) {
     final job = HttpGetJob(url: rawUrl);
     final normalized = rawUrl.trim().startsWith('http://') ||
             rawUrl.trim().startsWith('https://')
@@ -260,15 +267,26 @@ final class TcpHttpModule implements ProtocolModule {
       return job;
     }
     final path = uri.path.isEmpty || uri.path == '/' ? '/index.html' : uri.path;
+    final dstPort = dstPortOverride ?? (uri.hasPort ? uri.port : 80);
 
     void beginTcp(Ipv4Address targetIp) {
       if (job.isDone) return;
-      final srcPort = _allocPort();
+      final srcPort = (srcPortOverride != null &&
+              srcPortOverride >= 1 &&
+              srcPortOverride <= 65535 &&
+              srcPortOverride != 22 &&
+              srcPortOverride != 23 &&
+              srcPortOverride != 80 &&
+              !_httpClients.containsKey(srcPortOverride))
+          ? srcPortOverride
+          : _allocPort();
       final client = _PendingHttpClient(
         job: job,
         dstIp: targetIp,
         hostHeader: uri.host,
         path: path,
+        dstPort: dstPort,
+        pduTagId: pduTagId,
       );
       _httpClients[srcPort] = client;
 
@@ -278,9 +296,10 @@ final class TcpHttpModule implements ProtocolModule {
           dev,
           dstIp: targetIp,
           srcPort: srcPort,
-          dstPort: 80,
+          dstPort: dstPort,
           syn: true,
           seq: 100,
+          pduTagId: pduTagId,
           engine: engine,
         );
       }
@@ -692,11 +711,12 @@ final class TcpHttpModule implements ProtocolModule {
           dev,
           dstIp: httpClient.dstIp,
           srcPort: seg.dstPort,
-          dstPort: 80,
+          dstPort: httpClient.dstPort,
           ack: true,
           seq: seg.ackNum,
           ackNum: seg.seq + 1,
           payload: getReq,
+          pduTagId: httpClient.pduTagId,
           upperOutLayers: [
             OsiLayerStep(
               layerNumber: 7,

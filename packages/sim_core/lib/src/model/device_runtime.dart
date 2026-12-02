@@ -63,6 +63,7 @@ final class PendingArp {
   final Object queuedPacket;
   final int createdAtMs;
   final int? dot1qVlanId;
+  final String? pduTagId;
 
   PendingArp({
     required this.interfaceName,
@@ -70,6 +71,7 @@ final class PendingArp {
     required this.queuedPacket,
     required this.createdAtMs,
     this.dot1qVlanId,
+    this.pduTagId,
   });
 }
 

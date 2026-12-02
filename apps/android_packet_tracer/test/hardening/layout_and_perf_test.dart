@@ -84,10 +84,17 @@ void main() {
     await tester.tap(find.text('Open About'));
     await tester.pumpAndSettle();
     expect(find.text('Android Packet Tracer Beta'), findsOneWidget);
+    expect(find.text('Version 1.1.0-beta'), findsOneWidget);
     expect(
       find.textContaining('not affiliated with Cisco Systems, Inc.'),
       findsOneWidget,
     );
+    expect(find.textContaining('IEEE 802.3/LLC/SNAP'), findsOneWidget);
+    expect(find.textContaining('IPv4 ACLs'), findsOneWidget);
+    expect(find.textContaining('Static NAT & PAT'), findsOneWidget);
+    expect(find.textContaining('Port Security'), findsOneWidget);
+    expect(find.textContaining('DHCP Relay'), findsOneWidget);
+    expect(find.textContaining('SSHv2'), findsOneWidget);
   });
 
   testWidgets('IosTerminalSheet renders cleanly in landscape with active soft keyboard', (

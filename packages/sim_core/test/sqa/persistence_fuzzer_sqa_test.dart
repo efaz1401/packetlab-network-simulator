@@ -711,6 +711,120 @@ void main() {
             ],
           })
         ),
+        (
+          name: 'scenario PDU invalid destIp',
+          payload: jsonEncode({
+            ...baseValidDocMap(),
+            'scenarios': [
+              {
+                'name': 'BadIp',
+                'pdus': [
+                  {
+                    'srcId': 'pc0',
+                    'dstId': '999.0.0.1',
+                    'type': 'tcp',
+                    'destIp': '999.0.0.1',
+                  },
+                ],
+              },
+            ],
+          })
+        ),
+        (
+          name: 'scenario PDU non-int srcPort',
+          payload: jsonEncode({
+            ...baseValidDocMap(),
+            'scenarios': [
+              {
+                'name': 'BadSrcPort',
+                'pdus': [
+                  {
+                    'srcId': 'pc0',
+                    'dstId': 'r0',
+                    'type': 'tcp',
+                    'srcPort': '50000',
+                  },
+                ],
+              },
+            ],
+          })
+        ),
+        (
+          name: 'scenario PDU out-of-range dstPort',
+          payload: jsonEncode({
+            ...baseValidDocMap(),
+            'scenarios': [
+              {
+                'name': 'BadDstPort',
+                'pdus': [
+                  {
+                    'srcId': 'pc0',
+                    'dstId': 'r0',
+                    'type': 'tcp',
+                    'dstPort': 70000,
+                  },
+                ],
+              },
+            ],
+          })
+        ),
+        (
+          name: 'scenario PDU negative periodicIntervalMs',
+          payload: jsonEncode({
+            ...baseValidDocMap(),
+            'scenarios': [
+              {
+                'name': 'BadInterval',
+                'pdus': [
+                  {
+                    'srcId': 'pc0',
+                    'dstId': 'r0',
+                    'type': 'udp',
+                    'periodicIntervalMs': -50,
+                  },
+                ],
+              },
+            ],
+          })
+        ),
+        (
+          name: 'scenario PDU non-string customLabel',
+          payload: jsonEncode({
+            ...baseValidDocMap(),
+            'scenarios': [
+              {
+                'name': 'BadLabel',
+                'pdus': [
+                  {
+                    'srcId': 'pc0',
+                    'dstId': 'r0',
+                    'type': 'http',
+                    'customLabel': 123,
+                  },
+                ],
+              },
+            ],
+          })
+        ),
+        (
+          name: 'scenario PDU unknown status',
+          payload: jsonEncode({
+            ...baseValidDocMap(),
+            'scenarios': [
+              {
+                'name': 'BadStatus',
+                'pdus': [
+                  {
+                    'srcId': 'pc0',
+                    'dstId': 'r0',
+                    'type': 'icmp',
+                    'status': 'bogus',
+                  },
+                ],
+              },
+            ],
+          })
+        ),
       ];
 
       expect(malformedCases.length, greaterThanOrEqualTo(50));
@@ -1108,6 +1222,64 @@ void main() {
       expect(pc0.config.host?.gateway.toString(), '192.168.10.1');
       expect(pc0.config.host?.dns.toString(), '192.168.10.5');
       expect(pc0.config.interfaces['FastEthernet0']!.ip.toString(), '192.168.10.20');
+    });
+
+    test('Complex PDU scenario fields round-trip while legacy scenarios default optional fields to null', () {
+      final docMap = baseValidDocMap();
+      docMap['scenarios'] = <Object?>[
+        <String, Object?>{
+          'name': 'Mixed',
+          'pdus': <Object?>[
+            <String, Object?>{
+              'srcId': 'pc0',
+              'dstId': 'r0',
+              'type': 'icmp',
+              'colorHex': '#4CAF50',
+            },
+            <String, Object?>{
+              'srcId': 'pc0',
+              'dstId': '192.168.99.99',
+              'type': 'http',
+              'colorHex': '#2196F3',
+              'destIp': '192.168.99.99',
+              'srcPort': 50200,
+              'dstPort': 80,
+              'periodicIntervalMs': 2000,
+              'customLabel': '/about.html',
+              'status': 'successful',
+            },
+          ],
+        },
+      ];
+
+      final decoded = AptJsonSerializer.decode(
+        jsonEncode(docMap),
+        deviceFactory: strictDeviceFactory,
+      );
+      final pdus = decoded.scenarios.single.pdus;
+      expect(pdus.length, 2);
+
+      // Legacy entry defaults all optional fields to null.
+      expect(pdus[0].destIp, isNull);
+      expect(pdus[0].srcPort, isNull);
+      expect(pdus[0].dstPort, isNull);
+      expect(pdus[0].periodicIntervalMs, isNull);
+      expect(pdus[0].customLabel, isNull);
+      expect(pdus[0].status, isNull);
+
+      // Complex entry preserves every optional field across re-encode.
+      final reEncoded = AptJsonSerializer.encode(decoded);
+      final roundTripped = AptJsonSerializer.decode(
+        reEncoded,
+        deviceFactory: strictDeviceFactory,
+      );
+      final complex = roundTripped.scenarios.single.pdus[1];
+      expect(complex.destIp, '192.168.99.99');
+      expect(complex.srcPort, 50200);
+      expect(complex.dstPort, 80);
+      expect(complex.periodicIntervalMs, 2000);
+      expect(complex.customLabel, '/about.html');
+      expect(complex.status, 'successful');
     });
   });
 }

@@ -33,7 +33,7 @@ void main() {
             SavedScenario(
               name: 'Scenario 0',
               pdus: [
-                (
+                SavedPduSpec(
                   srcId: 'pc0',
                   dstId: 'r0',
                   type: ProtocolType.icmp,

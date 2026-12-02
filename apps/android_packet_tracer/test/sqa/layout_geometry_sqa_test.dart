@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:android_packet_tracer/canvas/topology_canvas.dart';
 import 'package:android_packet_tracer/desktop/pc_desktop_sheet.dart';
 import 'package:android_packet_tracer/main.dart';
@@ -7,9 +9,55 @@ import 'package:android_packet_tracer/simulation/event_list_drawer.dart';
 import 'package:android_packet_tracer/simulation/scenario_dock.dart';
 import 'package:android_packet_tracer/simulation/simulation_bar.dart';
 import 'package:android_packet_tracer/state/workspace_controller.dart';
+import 'package:android_packet_tracer/storage/lab_storage_service.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sim_core/sim_core.dart';
+
+final class _FakeLabStorageService extends LabStorageService {
+  _FakeLabStorageService() : super(Directory.systemTemp);
+
+  int saveWithPickerCalls = 0;
+  int exportToFileCalls = 0;
+  int pickAndImportCalls = 0;
+  String? lastSaveTitle;
+  String? nextSaveResult = '/storage/emulated/0/Download/Lab_Export.apt.json';
+  String? nextImportError;
+
+  @override
+  Future<bool> hasAutosave() async => false;
+
+  @override
+  Future<void> writeAutosave(WorkspaceController controller) async {}
+
+  @override
+  Future<void> clearAutosave() async {}
+
+  @override
+  Future<File> exportToFile(
+    WorkspaceController controller,
+    String title,
+  ) async {
+    exportToFileCalls++;
+    return File('${appDir.path}${Platform.pathSeparator}$title.apt.json');
+  }
+
+  @override
+  Future<String?> saveWithPicker(
+    WorkspaceController controller,
+    String title,
+  ) async {
+    saveWithPickerCalls++;
+    lastSaveTitle = title;
+    return nextSaveResult;
+  }
+
+  @override
+  Future<String?> pickAndImportLab(WorkspaceController controller) async {
+    pickAndImportCalls++;
+    return nextImportError;
+  }
+}
 
 void main() {
   Future<void> pumpWorkspace(
@@ -897,6 +945,126 @@ void main() {
         greaterThanOrEqualTo(58.0),
         reason: 'Row Time column should be at least 58dp wide',
       );
+      expect(tester.takeException(), isNull);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      ctrl.dispose();
+    },
+  );
+
+  testWidgets(
+    'open_apt_json_prompts_before_discarding_dirty_topology',
+    (tester) async {
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      const viewport = Size(360, 800);
+      tester.view.physicalSize = viewport;
+      tester.view.devicePixelRatio = 1.0;
+
+      final ctrl = WorkspaceController(startTicker: false);
+      ctrl.addDeviceFromTemplate('cisco', 'cisco_1941', const Offset(160, 200));
+      expect(ctrl.isDirty, isTrue);
+      final fakeStorage = _FakeLabStorageService();
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: WorkspaceScreen(
+            controller: ctrl,
+            storageService: fakeStorage,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byType(PopupMenuButton<String>));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Open .apt.json'));
+      await tester.pumpAndSettle();
+
+      // Must prompt before discarding dirty topology and not call picker yet.
+      expect(find.text('Discard Unsaved Changes?'), findsOneWidget);
+      expect(fakeStorage.pickAndImportCalls, 0);
+
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(fakeStorage.pickAndImportCalls, 0);
+      expect(ctrl.topology.devices.length, 1);
+
+      // Confirming Discard proceeds to invoke pickAndImportLab.
+      await tester.tap(find.byType(PopupMenuButton<String>));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Open .apt.json'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Discard'));
+      await tester.pumpAndSettle();
+
+      expect(fakeStorage.pickAndImportCalls, 1);
+      expect(tester.takeException(), isNull);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      ctrl.dispose();
+    },
+  );
+
+  testWidgets(
+    'save_lab_dialog_invokes_saveWithPicker_and_respects_cancel',
+    (tester) async {
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      const viewport = Size(360, 800);
+      tester.view.physicalSize = viewport;
+      tester.view.devicePixelRatio = 1.0;
+
+      final ctrl = WorkspaceController(startTicker: false);
+      ctrl.addDeviceFromTemplate('cisco', 'cisco_1941', const Offset(160, 200));
+      final fakeStorage = _FakeLabStorageService();
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: WorkspaceScreen(
+            controller: ctrl,
+            storageService: fakeStorage,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // 1. User saves and SAF returns a destination path -> SnackBar shown.
+      fakeStorage.nextSaveResult =
+          '/storage/emulated/0/Download/Lab_Export.apt.json';
+      await tester.tap(find.byType(PopupMenuButton<String>));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Save .apt.json'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+
+      expect(fakeStorage.saveWithPickerCalls, 1);
+      expect(fakeStorage.exportToFileCalls, 0);
+      expect(find.text('Saved Lab_Export.apt.json'), findsOneWidget);
+
+      // Dismiss SnackBar before testing cancellation.
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
+
+      // 2. User cancels SAF picker (returns null) -> no SnackBar shown.
+      fakeStorage.nextSaveResult = null;
+      await tester.tap(find.byType(PopupMenuButton<String>));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Save .apt.json'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+
+      expect(fakeStorage.saveWithPickerCalls, 2);
+      expect(fakeStorage.exportToFileCalls, 0);
+      expect(find.byType(SnackBar), findsNothing);
       expect(tester.takeException(), isNull);
 
       await tester.pumpWidget(const SizedBox.shrink());

@@ -321,6 +321,17 @@ class WorkspaceController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Replaces restored scenario PDUs after loading a `.apt.json` document.
+  void restoreScenarios(List<SimplePduStatus> pdus) {
+    for (final p in engine.simplePdus) {
+      engine.cancelTimer('complex_pdu_${p.id}');
+    }
+    engine.simplePdus
+      ..clear()
+      ..addAll(pdus);
+    notifyListeners();
+  }
+
   void toggleProtocolFilter(ProtocolType protocol) {
     if (engine.visibleFilters.contains(protocol)) {
       engine.visibleFilters.remove(protocol);

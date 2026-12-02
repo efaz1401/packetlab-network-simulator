@@ -40,11 +40,18 @@ class LabStorageService {
             name: 'Scenario 0',
             pdus: [
               for (final p in controller.engine.simplePdus)
-                (
+                SavedPduSpec(
                   srcId: p.sourceDeviceId,
                   dstId: p.destDeviceId,
                   type: p.type,
                   colorHex: p.colorHex,
+                  destIp: p.destIp?.toString(),
+                  srcPort: p.srcPort,
+                  dstPort: p.dstPort,
+                  periodicIntervalMs:
+                      p.periodicIntervalMs > 0 ? p.periodicIntervalMs : null,
+                  customLabel: p.customLabel,
+                  status: p.status.name,
                 ),
             ],
           ),
@@ -104,27 +111,42 @@ class LabStorageService {
         instructions: doc.instructions,
       );
       var pduSeq = 1;
+      final restoredPdus = <SimplePduStatus>[];
       for (final scenario in doc.scenarios) {
         for (final p in scenario.pdus) {
-          if (!controller.topology.devices.containsKey(p.srcId) ||
-              !controller.topology.devices.containsKey(p.dstId)) {
+          if (!controller.topology.devices.containsKey(p.srcId)) {
             continue;
           }
-          controller.engine.simplePdus.add(
+          final parsedDestIp =
+              p.destIp != null ? Ipv4Address.tryParse(p.destIp!) : null;
+          if (!controller.topology.devices.containsKey(p.dstId) &&
+              parsedDestIp == null) {
+            continue;
+          }
+          final restoredStatus = switch (p.status) {
+            'successful' => PduDeliveryStatus.successful,
+            _ => PduDeliveryStatus.failed,
+          };
+          restoredPdus.add(
             SimplePduStatus(
               id: 'restored_pdu_${pduSeq++}',
               sourceDeviceId: p.srcId,
               destDeviceId: p.dstId,
               type: p.type,
-              status: PduDeliveryStatus.inProgress,
+              status: restoredStatus,
               colorHex: p.colorHex,
               createdAtMs: controller.engine.clockMs,
+              destIp: parsedDestIp,
+              srcPort: p.srcPort,
+              dstPort: p.dstPort,
+              periodicIntervalMs: p.periodicIntervalMs ?? 0,
+              customLabel: p.customLabel,
             ),
           );
         }
       }
-      if (controller.engine.simplePdus.isNotEmpty) {
-        controller.notifyListeners();
+      if (restoredPdus.isNotEmpty) {
+        controller.restoreScenarios(restoredPdus);
       }
       return null;
     } on AptFormatException catch (e) {

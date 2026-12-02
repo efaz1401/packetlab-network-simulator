@@ -492,8 +492,10 @@ class _WorkspaceScreenState extends State<WorkspaceScreen>
     final title = titleCtrl.text.trim();
     titleCtrl.dispose();
     if (ok == true && title.isNotEmpty && _storage != null) {
-      final file = await _storage!.exportToFile(_controller, title);
-      _showMessage('Saved ${file.path.split(RegExp(r'[\\/]')).last}');
+      final savedPath = await _storage!.saveWithPicker(_controller, title);
+      if (savedPath != null) {
+        _showMessage('Saved ${savedPath.split(RegExp(r'[\\/]')).last}');
+      }
     }
   }
 
@@ -570,6 +572,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen>
         await _storage?.clearAutosave();
       case 'open':
         if (_storage == null) return;
+        if (!await _confirmDiscardDirtyIfNeeded() || !mounted) return;
         final err = await _storage!.pickAndImportLab(_controller);
         if (err != null) _showMessage(err);
       case 'save':

@@ -23,7 +23,7 @@ Future<void> showAptAboutDialog(BuildContext context) {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              'Version 1.0.0-beta',
+              'Version 1.1.0-beta',
               style: TextStyle(fontWeight: FontWeight.w600),
             ),
             SizedBox(height: 10),
@@ -36,7 +36,7 @@ Future<void> showAptAboutDialog(BuildContext context) {
             ),
             SizedBox(height: 10),
             Text(
-              'Simulated protocols: Ethernet II, Cisco HDLC, ARP, IPv4, ICMP, 802.1Q VLANs, DTP, 802.1D STP, CDP, DHCP & Relay, DNS, TCP/HTTP, Telnet VTY, RIPv2, and Single-Area OSPF.',
+              'Simulated protocols: Ethernet II, IEEE 802.3/LLC/SNAP, Cisco HDLC, ARP, IPv4, ICMP, 802.1Q VLANs, DTP, 802.1D STP, Port Security, CDP, DHCP & DHCP Relay, DNS, TCP/HTTP, Telnet & SSHv2 VTY, IPv4 ACLs, Static NAT & PAT, RIPv2, and Single-Area OSPF.',
               style: TextStyle(fontSize: 12),
             ),
           ],

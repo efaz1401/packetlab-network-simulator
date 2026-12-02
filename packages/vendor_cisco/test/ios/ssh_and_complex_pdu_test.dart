@@ -285,4 +285,86 @@ void main() {
     lab.engine.deleteSimplePdu(1);
     expect(lab.engine.simplePdus.length, beforeDeleteLen - 1);
   });
+
+  test('http_complex_pdu_propagates_ports_pduTagId_and_normalizes_path', () {
+    final lab = CiscoLab()
+      ..add('generic_pc', 'pc0')
+      ..add('cisco_2960', 'sw0')
+      ..add('generic_server', 'srv0')
+      ..link('pc0:FastEthernet0', 'sw0:FastEthernet0/1')
+      ..link('sw0:FastEthernet0/2', 'srv0:FastEthernet0');
+
+    lab.setHostIp('pc0', '192.168.5.10/24', dns: '192.168.5.5');
+    lab.setHostIp('srv0', '192.168.5.5/24');
+    lab.dev('srv0').config.services = ServerServicesConfig(
+      httpEnabled: true,
+      httpPages: {
+        '/index.html': '<h1>Home</h1>',
+        '/about.html': '<h1>About Page</h1>',
+      },
+    );
+    lab.engine.fastForward(35000);
+
+    // 1. Path without leading '/' is normalized and srcPort/dstPort/pduTagId propagate.
+    final httpOk = lab.engine.sendComplexPdu(
+      srcId: 'pc0',
+      dstId: 'srv0',
+      protocol: ProtocolType.http,
+      srcPort: 50200,
+      dstPort: 80,
+      httpPath: 'about.html',
+    );
+    expect(httpOk.customLabel, '/about.html');
+    lab.engine.runUntil(
+      () => httpOk.status != PduDeliveryStatus.inProgress,
+      maxMs: 6000,
+    );
+    expect(httpOk.status, PduDeliveryStatus.successful);
+
+    final taggedHttpEvents = lab.engine.historyLog
+        .where((e) => e.pduTagId == httpOk.id)
+        .toList();
+    expect(taggedHttpEvents, isNotEmpty);
+
+    final outboundSegments = <TcpSegment>[];
+    for (final ev in taggedHttpEvents) {
+      final payload = ev.outboundFrame?.payload;
+      if (payload is Ipv4Packet && payload.payload is TcpSegment) {
+        outboundSegments.add(payload.payload as TcpSegment);
+      }
+    }
+    expect(outboundSegments, isNotEmpty);
+    expect(
+      outboundSegments.every((s) => s.srcPort == 50200 && s.dstPort == 80),
+      isTrue,
+    );
+    final httpGetSeg = outboundSegments.where(
+      (s) => s.payload is HttpPacket && !(s.payload! as HttpPacket).isResponse,
+    );
+    expect(httpGetSeg, isNotEmpty);
+    expect((httpGetSeg.first.payload! as HttpPacket).path, '/about.html');
+
+    // 2. Custom non-80 HTTP Complex PDU targets dstPort 8080, carries pduTagId, and fails via RST.
+    final httpCustomPort = lab.engine.sendComplexPdu(
+      srcId: 'pc0',
+      dstId: 'srv0',
+      protocol: ProtocolType.http,
+      srcPort: 50201,
+      dstPort: 8080,
+      httpPath: 'about.html',
+    );
+    lab.engine.runUntil(
+      () => httpCustomPort.status != PduDeliveryStatus.inProgress,
+      maxMs: 2000,
+    );
+    expect(httpCustomPort.status, PduDeliveryStatus.failed);
+    final customTagged = lab.engine.historyLog
+        .where((e) => e.pduTagId == httpCustomPort.id)
+        .toList();
+    expect(customTagged, isNotEmpty);
+    final customSyn = customTagged.first.outboundFrame?.payload as Ipv4Packet;
+    final customTcp = customSyn.payload as TcpSegment;
+    expect(customTcp.srcPort, 50201);
+    expect(customTcp.dstPort, 8080);
+  });
 }

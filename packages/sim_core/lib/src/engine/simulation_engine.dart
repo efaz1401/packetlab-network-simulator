@@ -510,11 +510,24 @@ final class SimulationEngine {
   }
 
   /// Performs an HTTP GET (with DNS + simplified TCP 3-way handshake).
-  HttpGetJob startHttpGet(String srcDeviceId, String url) {
+  HttpGetJob startHttpGet(
+    String srcDeviceId,
+    String url, {
+    int? srcPortOverride,
+    int? dstPortOverride,
+    String? pduTagId,
+  }) {
     syncStacks();
     final dev = topology.devices[srcDeviceId];
     if (dev == null) throw ArgumentError('Unknown device "$srcDeviceId"');
-    return stackFor(srcDeviceId).tcpHttp!.startHttpGet(dev, url, this);
+    return stackFor(srcDeviceId).tcpHttp!.startHttpGet(
+          dev,
+          url,
+          this,
+          srcPortOverride: srcPortOverride,
+          dstPortOverride: dstPortOverride,
+          pduTagId: pduTagId,
+        );
   }
 
   /// Verifies L3 + TCP/23 reachability to [targetIp] for simulated Telnet.
@@ -642,7 +655,7 @@ final class SimulationEngine {
     };
     final label = switch (protocol) {
       ProtocolType.dns => queryName ?? 'web.lab.local',
-      ProtocolType.http => httpPath ?? '/index.html',
+      ProtocolType.http => _normalizeHttpPath(httpPath),
       _ => null,
     };
 
@@ -663,22 +676,7 @@ final class SimulationEngine {
     simplePdus.add(status);
     _dispatchPduStatus(status);
     if (periodicIntervalMs > 0) {
-      scheduleTimer(
-        'complex_pdu_${status.id}',
-        periodicIntervalMs,
-        true,
-        () {
-          if (!simplePdus.contains(status) ||
-              !topology.devices.containsKey(status.sourceDeviceId)) {
-            cancelTimer('complex_pdu_${status.id}');
-            return;
-          }
-          status.status = PduDeliveryStatus.inProgress;
-          _dispatchPduStatus(status);
-          _stateRevision++;
-          notifyChanged();
-        },
-      );
+      _armPeriodicPduTimer(status);
     }
     _stateRevision++;
     notifyChanged();
@@ -692,8 +690,36 @@ final class SimulationEngine {
     final status = simplePdus[index];
     status.status = PduDeliveryStatus.inProgress;
     _dispatchPduStatus(status);
+    if (status.periodicIntervalMs > 0) {
+      _armPeriodicPduTimer(status);
+    }
     _stateRevision++;
     notifyChanged();
+  }
+
+  void _armPeriodicPduTimer(SimplePduStatus status) {
+    scheduleTimer(
+      'complex_pdu_${status.id}',
+      status.periodicIntervalMs,
+      true,
+      () {
+        if (!simplePdus.contains(status) ||
+            !topology.devices.containsKey(status.sourceDeviceId)) {
+          cancelTimer('complex_pdu_${status.id}');
+          return;
+        }
+        status.status = PduDeliveryStatus.inProgress;
+        _dispatchPduStatus(status);
+        _stateRevision++;
+        notifyChanged();
+      },
+    );
+  }
+
+  static String _normalizeHttpPath(String? rawPath) {
+    final trimmed = rawPath?.trim() ?? '';
+    if (trimmed.isEmpty) return '/index.html';
+    return trimmed.startsWith('/') ? trimmed : '/$trimmed';
   }
 
   /// Deletes the PDU entry at [index] and cancels any periodic timer.
@@ -844,8 +870,14 @@ final class SimulationEngine {
           },
         );
       case ProtocolType.http:
-        final path = status.customLabel ?? '/index.html';
-        final job = startHttpGet(status.sourceDeviceId, 'http://$targetIp$path');
+        final normPath = _normalizeHttpPath(status.customLabel);
+        final job = startHttpGet(
+          status.sourceDeviceId,
+          'http://$targetIp$normPath',
+          srcPortOverride: status.srcPort,
+          dstPortOverride: status.dstPort,
+          pduTagId: status.id,
+        );
         job.lineStream.listen(
           (_) {},
           onDone: () {

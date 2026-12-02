@@ -5,6 +5,7 @@ import '../model/device_node.dart';
 import '../model/enums.dart';
 import '../model/link.dart';
 import '../model/topology.dart';
+import '../net/network_types.dart';
 
 /// Thrown when `.apt.json` input is malformed, uses an unsupported schema
 /// version, or contains dangling links/references.
@@ -17,12 +18,143 @@ final class AptFormatException implements Exception {
   String toString() => 'AptFormatException: $message';
 }
 
-typedef SavedPduSpec = ({
-  String srcId,
-  String dstId,
-  ProtocolType type,
-  String colorHex,
-});
+/// Single saved Simple or Complex PDU entry stored in a [SavedScenario].
+final class SavedPduSpec {
+  const SavedPduSpec({
+    required this.srcId,
+    required this.dstId,
+    required this.type,
+    this.colorHex = '#4CAF50',
+    this.destIp,
+    this.srcPort,
+    this.dstPort,
+    this.periodicIntervalMs,
+    this.customLabel,
+    this.status,
+  });
+
+  final String srcId;
+  final String dstId;
+  final ProtocolType type;
+  final String colorHex;
+  final String? destIp;
+  final int? srcPort;
+  final int? dstPort;
+  final int? periodicIntervalMs;
+  final String? customLabel;
+  final String? status;
+
+  Map<String, Object?> toJson() => {
+        'srcId': srcId,
+        'dstId': dstId,
+        'type': type.name,
+        'colorHex': colorHex,
+        if (destIp != null) 'destIp': destIp,
+        if (srcPort != null) 'srcPort': srcPort,
+        if (dstPort != null) 'dstPort': dstPort,
+        if (periodicIntervalMs != null)
+          'periodicIntervalMs': periodicIntervalMs,
+        if (customLabel != null) 'customLabel': customLabel,
+        if (status != null) 'status': status,
+      };
+
+  static int? _optPort(Map<String, Object?> map, String key) {
+    final raw = map[key];
+    if (raw == null) return null;
+    if (raw is! int || raw < 1 || raw > 65535) {
+      throw AptFormatException(
+        'PDU entry "$key" must be an integer between 1 and 65535',
+      );
+    }
+    return raw;
+  }
+
+  factory SavedPduSpec.fromJson(Map<String, Object?> map) {
+    final srcId = map['srcId'];
+    final dstId = map['dstId'];
+    final typeName = map['type'];
+    final colorHex = map['colorHex'];
+    if (srcId is! String ||
+        srcId.trim().isEmpty ||
+        dstId is! String ||
+        dstId.trim().isEmpty ||
+        typeName is! String) {
+      throw const AptFormatException('PDU entry missing valid srcId/dstId/type');
+    }
+    if (colorHex != null && colorHex is! String) {
+      throw const AptFormatException('PDU entry "colorHex" must be a string');
+    }
+    final ProtocolType type;
+    try {
+      type = ProtocolType.values.byName(typeName);
+    } on ArgumentError {
+      throw AptFormatException('Unknown protocol type "$typeName"');
+    }
+
+    final rawDestIp = map['destIp'];
+    String? destIp;
+    if (rawDestIp != null) {
+      if (rawDestIp is! String || Ipv4Address.tryParse(rawDestIp) == null) {
+        throw const AptFormatException(
+          'PDU entry "destIp" must be a valid IPv4 string',
+        );
+      }
+      destIp = rawDestIp;
+    }
+
+    final srcPort = _optPort(map, 'srcPort');
+    final dstPort = _optPort(map, 'dstPort');
+
+    final rawInterval = map['periodicIntervalMs'];
+    int? periodicIntervalMs;
+    if (rawInterval != null) {
+      if (rawInterval is! int || rawInterval < 0) {
+        throw const AptFormatException(
+          'PDU entry "periodicIntervalMs" must be a non-negative integer',
+        );
+      }
+      periodicIntervalMs = rawInterval;
+    }
+
+    final rawLabel = map['customLabel'];
+    String? customLabel;
+    if (rawLabel != null) {
+      if (rawLabel is! String) {
+        throw const AptFormatException(
+          'PDU entry "customLabel" must be a string',
+        );
+      }
+      customLabel = rawLabel;
+    }
+
+    final rawStatus = map['status'];
+    String? status;
+    if (rawStatus != null) {
+      if (rawStatus is! String) {
+        throw const AptFormatException('PDU entry "status" must be a string');
+      }
+      try {
+        PduDeliveryStatus.values.byName(rawStatus);
+      } on ArgumentError {
+        throw AptFormatException('Unknown PDU status "$rawStatus"');
+      }
+      status = rawStatus;
+    }
+
+    return SavedPduSpec(
+      srcId: srcId,
+      dstId: dstId,
+      type: type,
+      colorHex: colorHex is String ? colorHex : '#4CAF50',
+      destIp: destIp,
+      srcPort: srcPort,
+      dstPort: dstPort,
+      periodicIntervalMs: periodicIntervalMs,
+      customLabel: customLabel,
+      status: status,
+    );
+  }
+}
 
 /// A saved Simulation Mode PDU scenario stored inside `.apt.json`.
 final class SavedScenario {
@@ -36,15 +168,7 @@ final class SavedScenario {
 
   Map<String, Object?> toJson() => {
         'name': name,
-        'pdus': [
-          for (final p in pdus)
-            {
-              'srcId': p.srcId,
-              'dstId': p.dstId,
-              'type': p.type.name,
-              'colorHex': p.colorHex,
-            },
-        ],
+        'pdus': [for (final p in pdus) p.toJson()],
       };
 
   factory SavedScenario.fromJson(Map<String, Object?> json) {
@@ -66,33 +190,11 @@ final class SavedScenario {
       if (item is! Map) {
         throw const AptFormatException('Invalid PDU entry in scenario');
       }
-      final map = AptJsonSerializer._stringKeyedMap(item, 'scenario PDU');
-      final srcId = map['srcId'];
-      final dstId = map['dstId'];
-      final typeName = map['type'];
-      final colorHex = map['colorHex'];
-      if (srcId is! String ||
-          srcId.trim().isEmpty ||
-          dstId is! String ||
-          dstId.trim().isEmpty ||
-          typeName is! String) {
-        throw const AptFormatException('PDU entry missing valid srcId/dstId/type');
-      }
-      if (colorHex != null && colorHex is! String) {
-        throw const AptFormatException('PDU entry "colorHex" must be a string');
-      }
-      final ProtocolType type;
-      try {
-        type = ProtocolType.values.byName(typeName);
-      } on ArgumentError {
-        throw AptFormatException('Unknown protocol type "$typeName"');
-      }
-      pdus.add((
-        srcId: srcId,
-        dstId: dstId,
-        type: type,
-        colorHex: colorHex is String ? colorHex : '#4CAF50',
-      ));
+      pdus.add(
+        SavedPduSpec.fromJson(
+          AptJsonSerializer._stringKeyedMap(item, 'scenario PDU'),
+        ),
+      );
     }
     return SavedScenario(name: name, pdus: pdus);
   }
