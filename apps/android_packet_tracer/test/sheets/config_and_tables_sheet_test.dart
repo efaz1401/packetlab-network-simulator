@@ -347,4 +347,63 @@ void main() {
       );
     },
   );
+
+  testWidgets(
+    'catalyst_3560_loopback_interface_shows_ipv4_fields_and_hides_switchport_controls',
+    (tester) async {
+      final ctrl = WorkspaceController(startTicker: false);
+      final sw3560 = ctrl.addDeviceFromTemplate(
+        'cisco',
+        'cisco_3560',
+        const Offset(100, 100),
+      );
+      ctrl.terminalFor(sw3560.id).pasteLines('en\nconf t\nint lo0\nend');
+      expect(sw3560.config.interfaces.containsKey('Loopback0'), isTrue);
+      addTearDown(ctrl.dispose);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: DeviceConfigSheet(controller: ctrl, device: sw3560),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byType(DropdownButtonFormField<String>));
+      await tester.pumpAndSettle();
+      final lo0Item = find.text('Loopback0');
+      await tester.scrollUntilVisible(
+        lo0Item,
+        200,
+        scrollable: find.byType(Scrollable).last,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(lo0Item.last);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Routed Port (no switchport)'), findsNothing);
+      expect(find.text('Access'), findsNothing);
+      expect(find.text('Trunk'), findsNothing);
+      expect(find.text('PortFast'), findsNothing);
+      expect(find.text('IPv4 Address'), findsOneWidget);
+      expect(find.text('Subnet Mask'), findsOneWidget);
+
+      await tester.enterText(
+        find.widgetWithText(TextField, 'IPv4 Address'),
+        '1.1.1.1',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Subnet Mask'),
+        '255.255.255.255',
+      );
+      await tester.tap(find.text('Apply IP'));
+      await tester.pumpAndSettle();
+
+      expect(
+        sw3560.config.interfaces['Loopback0']!.ip,
+        Ipv4Address.parse('1.1.1.1'),
+      );
+    },
+  );
 }

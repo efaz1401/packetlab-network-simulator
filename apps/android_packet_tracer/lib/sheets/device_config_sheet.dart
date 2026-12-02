@@ -268,7 +268,8 @@ class _DeviceConfigSheetState extends State<DeviceConfigSheet> {
                       ),
                     if (widget.device.role == DeviceRole.router ||
                         cfg.isSvi ||
-                        cfg.isRoutedPort) ...[
+                        cfg.isRoutedPort ||
+                        cfg.isLoopback) ...[
                       Row(
                         children: [
                           Expanded(
@@ -312,7 +313,10 @@ class _DeviceConfigSheetState extends State<DeviceConfigSheet> {
                         ),
                       ),
                     ],
-                    if (_isSwitch && !cfg.isSvi && !cfg.isRoutedPort) ...[
+                    if (_isSwitch &&
+                        !cfg.isSvi &&
+                        !cfg.isRoutedPort &&
+                        !cfg.isLoopback) ...[
                       const SizedBox(height: 8),
                       Wrap(
                         spacing: 8,
