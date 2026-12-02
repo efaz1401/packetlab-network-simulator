@@ -13,6 +13,8 @@ final class Ipv4Address implements Comparable<Ipv4Address> {
     return Ipv4Address._(((a & 0xFF) << 24) | ((b & 0xFF) << 16) | ((c & 0xFF) << 8) | (d & 0xFF));
   }
 
+  static final RegExp _octetRegex = RegExp(r'^\d{1,3}$');
+
   factory Ipv4Address.parse(String input) {
     final trimmed = input.trim();
     final parts = trimmed.split('.');
@@ -21,14 +23,13 @@ final class Ipv4Address implements Comparable<Ipv4Address> {
     }
     final octets = <int>[];
     for (final p in parts) {
-      if (p.isEmpty || (p.length > 1 && p.startsWith('0'))) {
-        // Allow '0' alone; reject leading zeros like '01' or empty segments.
-        if (p != '0' && int.tryParse(p) == null) {
-          throw FormatException('Invalid IPv4 octet "$p" in "$input"');
-        }
+      if (p.isEmpty ||
+          (p.length > 1 && p.startsWith('0')) ||
+          !_octetRegex.hasMatch(p)) {
+        throw FormatException('Invalid IPv4 octet "$p" in "$input"');
       }
-      final v = int.tryParse(p);
-      if (v == null || v < 0 || v > 255) {
+      final v = int.parse(p);
+      if (v > 255) {
         throw FormatException('Invalid IPv4 octet "$p" in "$input"');
       }
       octets.add(v);

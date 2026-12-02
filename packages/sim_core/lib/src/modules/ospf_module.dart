@@ -204,9 +204,8 @@ final class OspfModule implements ProtocolModule {
     final ospf = dev.config.ospf!;
     final rid = electRouterId(dev);
     if (rid == null) return;
-    dev.runtime.ospf.electedRouterId = rid;
 
-    // Ensure self LSA reflects any interface / config changes.
+    // Ensure self LSA reflects any interface / config / Router-ID changes.
     _refreshSelfLsaAndRunSpf(dev, engine, forceFlood: false);
 
     final activeIfaces = _activeTransitInterfaces(dev, ospf);
@@ -272,7 +271,10 @@ final class OspfModule implements ProtocolModule {
 
     final selfRid = electRouterId(dev);
     if (selfRid == null || pkt.routerId == selfRid) return;
-    dev.runtime.ospf.electedRouterId = selfRid;
+    if (dev.runtime.ospf.electedRouterId != selfRid ||
+        dev.runtime.ospf.selfLsaRouterId != selfRid) {
+      _refreshSelfLsaAndRunSpf(dev, engine, forceFlood: false);
+    }
 
     final physPort = ingressCfg.parentInterfaceName ?? ingressIface;
     final peerId = dev.tryPort(physPort) != null
@@ -316,6 +318,18 @@ final class OspfModule implements ProtocolModule {
   ) {
     final existing = dev.runtime.ospf.neighbors[pkt.routerId];
     if (existing == null) {
+      // If the same peer IP on this interface re-elected its Router-ID, replace the stale RID.
+      final supersededRids = <Ipv4Address>[
+        for (final entry in dev.runtime.ospf.neighbors.entries)
+          if (entry.value.interfaceName == ingressIface &&
+              entry.value.peerIp == ipv4.srcIp &&
+              entry.key != pkt.routerId)
+            entry.key,
+      ];
+      for (final oldRid in supersededRids) {
+        dev.runtime.ospf.neighbors.remove(oldRid);
+        dev.runtime.ospf.lsdb.remove(oldRid);
+      }
       dev.runtime.ospf.neighbors[pkt.routerId] = OspfNeighbor(
         routerId: pkt.routerId,
         peerIp: ipv4.srcIp,
@@ -360,7 +374,10 @@ final class OspfModule implements ProtocolModule {
   ) {
     final updated = <OspfRouterLsa>[];
     for (final lsa in pkt.lsas) {
-      if (lsa.routerId == selfRid) continue;
+      if (lsa.routerId == selfRid ||
+          dev.runtime.ospf.retiredRouterIds.contains(lsa.routerId)) {
+        continue;
+      }
       final cur = dev.runtime.ospf.lsdb[lsa.routerId];
       if (cur == null || lsa.seq > cur.seq) {
         dev.runtime.ospf.lsdb[lsa.routerId] = lsa;
@@ -382,6 +399,16 @@ final class OspfModule implements ProtocolModule {
     if (ospf == null) return;
     final selfRid = electRouterId(dev);
     if (selfRid == null) return;
+    final prevRid = dev.runtime.ospf.electedRouterId;
+    final prevSelfRid = dev.runtime.ospf.selfLsaRouterId;
+    for (final oldRid in [prevRid, prevSelfRid]) {
+      if (oldRid != null && oldRid != selfRid) {
+        dev.runtime.ospf.lsdb.remove(oldRid);
+        dev.runtime.ospf.retiredRouterIds.add(oldRid);
+        forceFlood = true;
+      }
+    }
+    dev.runtime.ospf.retiredRouterIds.remove(selfRid);
     dev.runtime.ospf.electedRouterId = selfRid;
 
     final links = <OspfLsaLink>[];
@@ -432,9 +459,11 @@ final class OspfModule implements ProtocolModule {
         links: links,
       );
       dev.runtime.ospf.lsdb[selfRid] = selfLsa;
+      dev.runtime.ospf.selfLsaRouterId = selfRid;
       _runDijkstraSpf(dev, selfRid, engine);
       _floodLsas(dev, [selfLsa], engine);
     } else {
+      dev.runtime.ospf.selfLsaRouterId = selfRid;
       _runDijkstraSpf(dev, selfRid, engine);
     }
   }

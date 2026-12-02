@@ -195,15 +195,19 @@ final class OspfRouterLsa {
 
 final class OspfRuntime {
   Ipv4Address? electedRouterId;
+  Ipv4Address? selfLsaRouterId;
   int lsaSeq = 0;
   final Map<Ipv4Address, OspfNeighbor> neighbors = <Ipv4Address, OspfNeighbor>{};
   final Map<Ipv4Address, OspfRouterLsa> lsdb = <Ipv4Address, OspfRouterLsa>{};
+  final Set<Ipv4Address> retiredRouterIds = <Ipv4Address>{};
 
   void clear() {
     electedRouterId = null;
+    selfLsaRouterId = null;
     lsaSeq = 0;
     neighbors.clear();
     lsdb.clear();
+    retiredRouterIds.clear();
   }
 }
 
@@ -226,6 +230,7 @@ final class DeviceRuntime {
   HostLease? hostLease;
   final RipRuntime rip = RipRuntime();
   final OspfRuntime ospf = OspfRuntime();
+  String? ipConflictWarning;
 
   OperationalPortState portState(String name) =>
       ports.putIfAbsent(name, OperationalPortState.new);
@@ -242,5 +247,6 @@ final class DeviceRuntime {
     hostLease = null;
     rip.clear();
     ospf.clear();
+    ipConflictWarning = null;
   }
 }

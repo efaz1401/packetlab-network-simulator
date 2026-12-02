@@ -1,6 +1,8 @@
 import 'package:sim_core/sim_core.dart';
 import 'package:test/test.dart';
 
+import 'support/lab_builder.dart';
+
 DeviceNode _makeDev(
   String id,
   DeviceRole role,
@@ -303,5 +305,194 @@ void main() {
     final replayed = engine.stepForward();
     expect(replayed.length, 2); // replays full ts=20 batch!
     expect(engine.cursorIndex, 3);
+  });
+
+  test('two_router_cold_arp_dns_and_http_succeed_on_first_request', () {
+    final lab = (LabBuilder()
+          ..pc('pc0', ip: '10.0.1.10/24', gateway: '10.0.1.1', dns: '10.0.3.10')
+          ..router('r1', ifaces: {
+            'GigabitEthernet0/0': '10.0.1.1/24',
+            'GigabitEthernet0/1': '10.0.12.1/30',
+          })
+          ..router('r2', ifaces: {
+            'GigabitEthernet0/0': '10.0.12.2/30',
+            'GigabitEthernet0/1': '10.0.3.1/24',
+          })
+          ..server('srv0', ip: '10.0.3.10/24', gateway: '10.0.3.1')
+          ..route('r1', '10.0.3.0/24', via: '10.0.12.2')
+          ..route('r2', '10.0.1.0/24', via: '10.0.12.1')
+          ..link('pc0:FastEthernet0', 'r1:GigabitEthernet0/0')
+          ..link('r1:GigabitEthernet0/1', 'r2:GigabitEthernet0/0')
+          ..link('r2:GigabitEthernet0/1', 'srv0:FastEthernet0'))
+        .build();
+
+    lab.dev('srv0').config.services!
+      ..dnsEnabled = true
+      ..httpEnabled = true
+      ..dnsRecords.add(
+        DnsRecord(
+          name: 'web.lab',
+          type: DnsRecordType.a,
+          value: '10.0.3.10',
+        ),
+      )
+      ..httpPages['/index.html'] = '<h1>Cold Multi-Hop OK</h1>';
+
+    // Confirm all 4 devices begin with completely empty ARP caches.
+    for (final id in ['pc0', 'r1', 'r2', 'srv0']) {
+      expect(lab.dev(id).runtime.arp, isEmpty);
+    }
+
+    final http = lab.engine.startHttpGet('pc0', 'http://web.lab/index.html');
+    lab.engine.runUntil(() => http.isDone, maxMs: 12000);
+    expect(http.isDone, isTrue);
+    expect(http.response?.statusCode, 200);
+    expect(http.response?.body, contains('Cold Multi-Hop OK'));
+  });
+
+  test('ospf_router_id_change_purges_old_self_lsa_from_lsdb', () {
+    final lab = (LabBuilder()
+          ..router('r1', ifaces: {
+            'GigabitEthernet0/0': '10.0.12.1/30',
+            'GigabitEthernet0/1': '192.168.1.1/24',
+          })
+          ..router('r2', ifaces: {
+            'GigabitEthernet0/0': '10.0.12.2/30',
+            'GigabitEthernet0/1': '192.168.2.1/24',
+          })
+          ..link('r1:GigabitEthernet0/0', 'r2:GigabitEthernet0/0'))
+        .build();
+
+    lab.dev('r1').config.ospf = OspfConfig(
+      processId: 1,
+      networks: [
+        OspfNetworkStatement(
+          network: Ipv4Address.parse('10.0.12.0'),
+          wildcard: Ipv4Address.parse('0.0.0.3'),
+          area: 0,
+        ),
+        OspfNetworkStatement(
+          network: Ipv4Address.parse('192.168.1.0'),
+          wildcard: Ipv4Address.parse('0.0.0.255'),
+          area: 0,
+        ),
+      ],
+    );
+    lab.dev('r2').config.ospf = OspfConfig(
+      processId: 1,
+      networks: [
+        OspfNetworkStatement(
+          network: Ipv4Address.parse('10.0.12.0'),
+          wildcard: Ipv4Address.parse('0.0.0.3'),
+          area: 0,
+        ),
+        OspfNetworkStatement(
+          network: Ipv4Address.parse('192.168.2.0'),
+          wildcard: Ipv4Address.parse('0.0.0.255'),
+          area: 0,
+        ),
+      ],
+    );
+
+    lab.engine.fastForward(15000);
+    final oldR1Rid = Ipv4Address.parse('10.0.12.1');
+    final r2Rid = Ipv4Address.parse('10.0.12.2');
+    final newR1Rid = Ipv4Address.parse('1.1.1.1');
+    expect(lab.dev('r1').runtime.ospf.electedRouterId, oldR1Rid);
+    expect(lab.dev('r1').runtime.ospf.lsdb.containsKey(oldR1Rid), isTrue);
+
+    lab.dev('r1').config.ospf!.routerId = newR1Rid;
+    lab.engine.fastForward(15000);
+
+    expect(lab.dev('r1').runtime.ospf.electedRouterId, newR1Rid);
+    expect(lab.dev('r1').runtime.ospf.lsdb.containsKey(oldR1Rid), isFalse);
+    expect(lab.dev('r1').runtime.ospf.lsdb.containsKey(newR1Rid), isTrue);
+    expect(lab.dev('r1').runtime.ospf.lsdb.keys.toSet(), {
+      newR1Rid,
+      r2Rid,
+    });
+  });
+
+  test('dhcp_pool_enforces_max_users_cap', () {
+    final lab = (LabBuilder()
+          ..pc('pc0', dhcp: true)
+          ..pc('pc1', dhcp: true)
+          ..pc('pc2', dhcp: true)
+          ..server('srv0', ip: '192.168.10.5/24')
+          ..switch_('sw0')
+          ..link('pc0:FastEthernet0', 'sw0:FastEthernet0/1')
+          ..link('pc1:FastEthernet0', 'sw0:FastEthernet0/2')
+          ..link('pc2:FastEthernet0', 'sw0:FastEthernet0/3')
+          ..link('srv0:FastEthernet0', 'sw0:FastEthernet0/4'))
+        .build();
+
+    lab.dev('srv0').config.services!.dhcpEnabled = true;
+    lab.dev('srv0').config.dhcpPools.add(
+      DhcpPoolConfig(
+        name: 'CAP2',
+        network: Ipv4Address.parse('192.168.10.0'),
+        mask: SubnetMask.fromPrefixLength(24),
+        defaultRouter: Ipv4Address.parse('192.168.10.1'),
+        startIp: Ipv4Address.parse('192.168.10.10'),
+        maxUsers: 2,
+      ),
+    );
+    lab.engine.fastForward(35000);
+
+    final j0 = lab.engine.startDhcpRenew('pc0', 'FastEthernet0');
+    lab.engine.runUntil(() => j0.isDone, maxMs: 10000);
+    final j1 = lab.engine.startDhcpRenew('pc1', 'FastEthernet0');
+    lab.engine.runUntil(() => j1.isDone, maxMs: 10000);
+    final j2 = lab.engine.startDhcpRenew('pc2', 'FastEthernet0');
+    lab.engine.runUntil(() => j2.isDone, maxMs: 10000);
+
+    expect(j0.succeeded, isTrue);
+    expect(
+      lab.dev('pc0').config.interfaces['FastEthernet0']!.ip.toString(),
+      '192.168.10.10',
+    );
+    expect(j1.succeeded, isTrue);
+    expect(
+      lab.dev('pc1').config.interfaces['FastEthernet0']!.ip.toString(),
+      '192.168.10.11',
+    );
+    expect(j2.succeeded, isFalse);
+    expect(j2.assignedApipa, isTrue);
+    expect(
+      lab.dev('pc2').config.interfaces['FastEthernet0']!.ip!.isApipa,
+      isTrue,
+    );
+  });
+
+  test('duplicate_ip_on_same_lan_flags_conflict', () {
+    final lab = (LabBuilder()
+          ..pc('pc0', ip: '192.168.1.10/24')
+          ..pc('pc1', ip: '192.168.1.10/24')
+          ..switch_('sw0')
+          ..link('pc0:FastEthernet0', 'sw0:FastEthernet0/1')
+          ..link('pc1:FastEthernet0', 'sw0:FastEthernet0/2'))
+        .build();
+    lab.engine.fastForward(35000);
+
+    final ping = lab.engine.startPing(
+      'pc0',
+      Ipv4Address.parse('192.168.1.10'),
+      count: 1,
+    );
+    lab.engine.runUntil(() => ping.isDone, maxMs: 6000);
+
+    expect(lab.dev('pc1').runtime.ipConflictWarning, isNotNull);
+    expect(lab.dev('pc1').runtime.ipConflictWarning, contains('192.168.1.10'));
+    expect(
+      lab.dev('pc1').runtime.ipConflictWarning,
+      contains(lab.dev('pc0').macFor('FastEthernet0').toCiscoString()),
+    );
+
+    expect(lab.dev('pc0').runtime.ipConflictWarning, isNotNull);
+    expect(lab.dev('pc0').runtime.ipConflictWarning, contains('192.168.1.10'));
+    expect(
+      lab.dev('pc0').runtime.ipConflictWarning,
+      contains(lab.dev('pc1').macFor('FastEthernet0').toCiscoString()),
+    );
   });
 }

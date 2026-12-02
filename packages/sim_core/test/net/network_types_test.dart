@@ -52,4 +52,15 @@ void main() {
     expect(MacAddress.broadcast.isBroadcast, isTrue);
     expect(MacAddress.zero.toCiscoString(), '0000.0000.0000');
   });
+
+  test('ipv4_parse_rejects_leading_zeros_and_signs', () {
+    expect(Ipv4Address.tryParse('192.168.01.1'), isNull);
+    expect(Ipv4Address.tryParse('00.0.0.1'), isNull);
+    expect(Ipv4Address.tryParse('+1.2.3.4'), isNull);
+    expect(Ipv4Address.tryParse('-1.2.3.4'), isNull);
+    expect(Ipv4Address.tryParse('-0.1.2.3'), isNull);
+    expect(Ipv4Address.tryParse('192.168. 1.1'), isNull);
+    expect(Ipv4Address.tryParse('0.0.0.0')?.toString(), '0.0.0.0');
+    expect(Ipv4Address.tryParse('10.0.0.1')?.toString(), '10.0.0.1');
+  });
 }

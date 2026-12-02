@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import '../engine/frame_event.dart';
-import '../engine/sim_constants.dart';
 import '../engine/simulation_engine.dart';
 import '../jobs/ping_traceroute_jobs.dart';
 import '../model/device_config.dart';
@@ -13,7 +12,7 @@ import '../pdu/l4_l7_packets.dart';
 import '../pdu/link_frame.dart';
 import 'protocol_module.dart';
 
-/// Async virtual-time DNS resolution job (UDP/53, 3s timeout).
+/// Async virtual-time DNS resolution job (UDP/53, 4.5s timeout).
 final class DnsLookupJob implements SimJob {
   DnsLookupJob({
     required this.queryId,
@@ -134,9 +133,10 @@ final class DnsModule implements ProtocolModule {
       );
     }
 
-    engine.schedule(0, sendQuery);
-    engine.schedule(600, sendQuery); // Retry recovers cleanly from cold ARP.
-    engine.schedule(SimConstants.dnsTimeoutMs, () {
+    for (final delayMs in const [0, 500, 1200, 2100]) {
+      engine.schedule(delayMs, sendQuery);
+    }
+    engine.schedule(4500, () {
       if (!job.isDone) {
         _pending.remove(qid);
         job.complete(notFound: true, message: 'DNS request timed out.');

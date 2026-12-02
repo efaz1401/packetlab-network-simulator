@@ -267,9 +267,10 @@ final class TcpHttpModule implements ProtocolModule {
         );
       }
 
-      engine.schedule(0, sendSyn);
-      engine.schedule(700, sendSyn);
-      engine.schedule(4000, () {
+      for (final delayMs in const [0, 500, 1200, 2100]) {
+        engine.schedule(delayMs, sendSyn);
+      }
+      engine.schedule(5000, () {
         if (!job.isDone) {
           _httpClients.remove(srcPort);
           job.finish(
@@ -331,9 +332,10 @@ final class TcpHttpModule implements ProtocolModule {
       );
     }
 
-    engine.schedule(0, sendSyn);
-    engine.schedule(700, sendSyn);
-    engine.schedule(3500, () {
+    for (final delayMs in const [0, 500, 1200, 2100]) {
+      engine.schedule(delayMs, sendSyn);
+    }
+    engine.schedule(4500, () {
       if (!job.isDone) {
         _telnetClients.remove(srcPort);
         job.finish(ok: false, err: '% Connection timed out; remote host not responding');

@@ -291,7 +291,12 @@ final class DhcpModule implements ProtocolModule {
 
     // 3. DHCP Client receiving Offer or Ack.
     final job = _activeJob;
-    if (job == null || job.isDone || dhcp.xid != job.xid) return;
+    if (job == null ||
+        job.isDone ||
+        dhcp.xid != job.xid ||
+        dhcp.clientMac != dev.macFor(job.ifaceName)) {
+      return;
+    }
 
     if (dhcp.messageType == DhcpMessageType.offer && dhcp.offeredIp != null) {
       final req = DhcpPacket(
@@ -447,12 +452,23 @@ final class DhcpModule implements ProtocolModule {
     MacAddress clientMac,
     Ipv4Address? preferred,
   ) {
+    if (pool.maxUsers <= 0) return null;
+
     final existing = server.runtime.dhcpBindings[clientMac];
     if (existing != null &&
         pool.mask!.contains(pool.network!, existing.ip) &&
         !_isExcluded(server, existing.ip)) {
       return existing.ip;
     }
+
+    final activeInPool = server.runtime.dhcpBindings.values
+        .where(
+          (b) =>
+              b.clientMac != clientMac &&
+              pool.mask!.contains(pool.network!, b.ip),
+        )
+        .length;
+    if (activeInPool >= pool.maxUsers) return null;
 
     final netRaw = pool.mask!.networkOf(pool.network!).raw;
     final bcastRaw = pool.mask!.broadcastOf(pool.network!).raw;
@@ -476,12 +492,10 @@ final class DhcpModule implements ProtocolModule {
       return preferred;
     }
 
-    var checked = 0;
-    for (var raw = startRaw; raw < bcastRaw && checked < pool.maxUsers + 256; raw++) {
+    for (var raw = startRaw; raw < bcastRaw; raw++) {
       final candidate = Ipv4Address(raw);
       if (_isExcluded(server, candidate)) continue;
       if (usedByOthers.contains(candidate)) continue;
-      checked++;
       return candidate;
     }
     return null;

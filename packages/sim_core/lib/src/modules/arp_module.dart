@@ -159,8 +159,27 @@ final class ArpModule implements ProtocolModule {
         ? engine.topology.findPeer(PortRef(dev.id, physPort))?.device.id
         : null;
 
-    // Learn sender's ARP mapping whenever valid.
+    // Detect duplicate IPv4 address on the LAN (RFC 5227 / Gratuitous ARP check).
+    var isConflict = false;
     if (!arp.senderIp.isZero && !arp.senderMac.isZero) {
+      for (final cfg in dev.config.interfaces.values) {
+        if (!cfg.adminUp || cfg.ip == null) continue;
+        if (!dev.runtime.portState(cfg.name).lineProtocolUp) continue;
+        if (cfg.ip == arp.senderIp && arp.senderMac != dev.macFor(cfg.name)) {
+          isConflict = true;
+          dev.runtime.ipConflictWarning =
+              'IP address conflict detected for ${arp.senderIp} (other MAC ${arp.senderMac.toCiscoString()})';
+          engine.emitSyslog(
+            dev.id,
+            '%IP-4-DUPADDR: Duplicate address ${arp.senderIp} on $ifaceName, sourced by ${arp.senderMac.toCiscoString()}',
+          );
+          break;
+        }
+      }
+    }
+
+    // Learn sender's ARP mapping whenever valid and non-conflicting.
+    if (!isConflict && !arp.senderIp.isZero && !arp.senderMac.isZero) {
       dev.runtime.arp[arp.senderIp] = ArpEntry(
         ip: arp.senderIp,
         mac: arp.senderMac,
