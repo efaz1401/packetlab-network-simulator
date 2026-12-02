@@ -1,6 +1,9 @@
 import 'package:android_packet_tracer/canvas/topology_canvas.dart';
+import 'package:android_packet_tracer/desktop/pc_desktop_sheet.dart';
 import 'package:android_packet_tracer/main.dart';
 import 'package:android_packet_tracer/sheets/workspace_list_sheet.dart';
+import 'package:android_packet_tracer/simulation/complex_pdu_sheet.dart';
+import 'package:android_packet_tracer/simulation/scenario_dock.dart';
 import 'package:android_packet_tracer/simulation/simulation_bar.dart';
 import 'package:android_packet_tracer/state/workspace_controller.dart';
 import 'package:flutter/material.dart';
@@ -601,6 +604,217 @@ void main() {
 
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  testWidgets(
+    'scenario_dock_never_overlaps_simulation_bar_fab_or_action_pill_on_portrait_and_landscape',
+    (tester) async {
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      for (final viewport in const [Size(360, 800), Size(800, 360)]) {
+        final ctrl = WorkspaceController(startTicker: false);
+        final pc0 = ctrl.addDeviceFromTemplate(
+          'cisco',
+          'generic_pc',
+          const Offset(100, 180),
+        );
+        pc0.config.interfaces['FastEthernet0']!
+          ..ip = Ipv4Address.parse('10.0.0.10')
+          ..mask = SubnetMask.parse('255.255.255.0')
+          ..adminUp = true;
+        final srv0 = ctrl.addDeviceFromTemplate(
+          'cisco',
+          'generic_server',
+          const Offset(260, 180),
+        );
+        srv0.config.interfaces['FastEthernet0']!
+          ..ip = Ipv4Address.parse('10.0.0.20')
+          ..mask = SubnetMask.parse('255.255.255.0')
+          ..adminUp = true;
+        ctrl.connectPorts(
+          PortRef(pc0.id, 'FastEthernet0'),
+          PortRef(srv0.id, 'FastEthernet0'),
+          CableType.copperCross,
+        );
+        ctrl.selectDevice(null);
+
+        // Send two PDUs (ICMP + TCP:80) so ScenarioDock renders with entries.
+        expect(ctrl.triggerSimplePdu(pc0.id, srv0.id), isNull);
+        expect(
+          ctrl.triggerComplexPdu(
+            srcId: pc0.id,
+            dstId: srv0.id,
+            protocol: ProtocolType.tcp,
+            dstPort: 80,
+          ),
+          isNull,
+        );
+        ctrl.fastForward(4000);
+
+        for (final mode in [SimMode.realtime, SimMode.simulation]) {
+          ctrl.setMode(mode);
+          await pumpWorkspace(tester, ctrl, viewport);
+
+          final dockFinder = find.byType(ScenarioDock);
+          final barFinder = find.byType(SimulationBar);
+          final fabFinder = find.byType(FloatingActionButton);
+          expect(dockFinder, findsOneWidget);
+          expect(barFinder, findsOneWidget);
+          expect(fabFinder, findsOneWidget);
+
+          final dockRect = tester.getRect(dockFinder);
+          final barRect = tester.getRect(barFinder);
+          final fabRect = tester.getRect(fabFinder);
+
+          expect(
+            dockRect.overlaps(barRect),
+            isFalse,
+            reason: 'ScenarioDock $dockRect overlaps SimulationBar $barRect at $viewport $mode',
+          );
+          expect(
+            dockRect.overlaps(fabRect),
+            isFalse,
+            reason: 'ScenarioDock $dockRect overlaps FAB $fabRect at $viewport $mode',
+          );
+          expect(
+            fabRect.overlaps(barRect),
+            isFalse,
+            reason: 'FAB $fabRect overlaps SimulationBar $barRect at $viewport $mode',
+          );
+          expectInsideViewport(tester, dockFinder, viewport, label: 'ScenarioDock');
+          expect(tester.takeException(), isNull);
+        }
+
+        // With a device selected, _DeviceActionPill hides FAB and must not overlap ScenarioDock.
+        ctrl.selectDevice(pc0.id);
+        await tester.pumpAndSettle();
+        final dockRect = tester.getRect(find.byType(ScenarioDock));
+        final desktopBtnRect = tester.getRect(find.text('Desktop'));
+        expect(
+          desktopBtnRect.overlaps(dockRect),
+          isFalse,
+          reason: 'DeviceActionPill Desktop $desktopBtnRect overlaps ScenarioDock $dockRect at $viewport',
+        );
+        expect(tester.takeException(), isNull);
+
+        // Opening ComplexPduSheet via '+ Complex' creates a new UDP PDU cleanly.
+        await tester.tap(find.text('+ Complex'));
+        await tester.pumpAndSettle();
+        expect(find.byType(ComplexPduSheet), findsOneWidget);
+        expect(find.text('Create & Send PDU'), findsOneWidget);
+        await tester.tap(find.byTooltip('Close Complex PDU'));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+
+        // Collapse & expand ScenarioDock, Fire PDU, and Delete PDU cleanly.
+        await tester.tap(find.byTooltip('Collapse Scenario Dock'));
+        await tester.pumpAndSettle();
+        expect(find.byTooltip('Expand Scenario Dock'), findsOneWidget);
+        await tester.tap(find.byTooltip('Expand Scenario Dock'));
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.byTooltip('Fire PDU').first);
+        await tester.pumpAndSettle();
+        final pduCountBefore = ctrl.engine.simplePdus.length;
+        await tester.tap(find.byTooltip('Delete PDU').first);
+        await tester.pumpAndSettle();
+        expect(ctrl.engine.simplePdus.length, pduCountBefore - 1);
+        expect(tester.takeException(), isNull);
+
+        // Verify 1.4x accessibility text scaling has zero overflow with ScenarioDock visible.
+        await pumpWorkspace(tester, ctrl, viewport, textScale: 1.4);
+        expect(tester.takeException(), isNull);
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        ctrl.dispose();
+      }
+    },
+  );
+
+  testWidgets(
+    'pc_desktop_telnet_ssh_client_and_rs232_terminal_settings_work_cleanly',
+    (tester) async {
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      const viewport = Size(360, 800);
+      final ctrl = WorkspaceController(startTicker: false);
+      final pc0 = ctrl.addDeviceFromTemplate(
+        'cisco',
+        'generic_pc',
+        const Offset(100, 180),
+      );
+      pc0.config.interfaces['FastEthernet0']!
+        ..ip = Ipv4Address.parse('10.1.1.10')
+        ..mask = SubnetMask.parse('255.255.255.0')
+        ..adminUp = true;
+      final r0 = ctrl.addDeviceFromTemplate(
+        'cisco',
+        'cisco_1941',
+        const Offset(260, 180),
+      );
+      r0.config
+        ..hostname = 'R-SSH'
+        ..domainName = 'lab.local'
+        ..rsaKeyBits = 1024
+        ..sshVersion = 2
+        ..localUsers['admin'] = 'cisco123'
+        ..vtyTransportInput = 'ssh'
+        ..vtyLoginLocal = true;
+      r0.config.interfaces['GigabitEthernet0/0']!
+        ..ip = Ipv4Address.parse('10.1.1.1')
+        ..mask = SubnetMask.parse('255.255.255.0')
+        ..adminUp = true;
+
+      ctrl.connectPorts(
+        PortRef(pc0.id, 'FastEthernet0'),
+        PortRef(r0.id, 'GigabitEthernet0/0'),
+        CableType.copperCross,
+      );
+      ctrl.connectPorts(
+        PortRef(pc0.id, 'RS232'),
+        PortRef(r0.id, 'Console0'),
+        CableType.console,
+      );
+
+      tester.view.physicalSize = viewport;
+      tester.view.devicePixelRatio = 1.0;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(body: PcDesktopSheet(controller: ctrl, device: pc0)),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Verify RS-232 9600-8-N-1 confirmation card in Terminal view.
+      await tester.tap(find.text('Terminal'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('9600'), findsWidgets);
+      expect(find.textContaining('8 Data Bits'), findsOneWidget);
+      await tester.tap(find.byTooltip('Back to Desktop'));
+      await tester.pumpAndSettle();
+
+      // Open Telnet / SSH Client and connect via SSH to R-SSH.
+      await tester.tap(find.text('Telnet / SSH Client'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byKey(const ValueKey('ssh_host_field')), '10.1.1.1');
+      await tester.enterText(find.byKey(const ValueKey('ssh_user_field')), 'admin');
+      await tester.enterText(find.byKey(const ValueKey('ssh_pass_field')), 'cisco123');
+      await tester.tap(find.text('Connect'));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const ValueKey('cli_input_field')), findsOneWidget);
+      expect(find.textContaining('R-SSH'), findsWidgets);
+      expect(tester.takeException(), isNull);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      ctrl.dispose();
     },
   );
 }

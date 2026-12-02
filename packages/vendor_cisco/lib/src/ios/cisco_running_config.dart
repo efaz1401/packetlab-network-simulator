@@ -54,6 +54,18 @@ class CiscoRunningConfigRenderer {
     if (!cfg.domainLookup) {
       b.writeln('no ip domain-lookup');
     }
+    if (cfg.domainName != null && cfg.domainName!.isNotEmpty) {
+      b.writeln('ip domain-name ${cfg.domainName}');
+    }
+    if (cfg.rsaKeyBits > 0 || cfg.sshVersion != 2) {
+      b.writeln('ip ssh version ${cfg.sshVersion}');
+    }
+    if (cfg.localUsers.isNotEmpty) {
+      final usernames = cfg.localUsers.keys.toList()..sort();
+      for (final user in usernames) {
+        b.writeln('username $user secret ${cfg.localUsers[user]}');
+      }
+    }
     if (cfg.ipHosts.isNotEmpty) {
       final hostNames = cfg.ipHosts.keys.toList()..sort();
       for (final name in hostNames) {
@@ -334,8 +346,13 @@ class CiscoRunningConfigRenderer {
           b.writeln(' password ${line.password}');
         }
       }
-      if (line.login) {
+      if (lineName == 'vty 0 4' && cfg.vtyLoginLocal) {
+        b.writeln(' login local');
+      } else if (line.login) {
         b.writeln(' login');
+      }
+      if (lineName == 'vty 0 4' && cfg.vtyTransportInput != 'telnet') {
+        b.writeln(' transport input ${cfg.vtyTransportInput}');
       }
     }
 

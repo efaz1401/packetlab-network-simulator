@@ -32,6 +32,7 @@ enum ProtocolType {
   dns,
   tcp,
   telnet,
+  ssh,
   http,
   udp,
 }

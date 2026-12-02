@@ -26,6 +26,8 @@ class EventListDrawer extends StatelessWidget {
     (ProtocolType.dns, 'DNS'),
     (ProtocolType.http, 'HTTP'),
     (ProtocolType.tcp, 'TCP'),
+    (ProtocolType.udp, 'UDP'),
+    (ProtocolType.ssh, 'SSH'),
     (ProtocolType.rip, 'RIP'),
     (ProtocolType.ospf, 'OSPF'),
   ];

@@ -27,6 +27,7 @@ final class DnsLookupJob implements SimJob {
   Ipv4Address? resolvedIp;
   String? canonicalName;
   bool nxDomain = false;
+  bool timedOut = false;
   bool _done = false;
   final StreamController<String> _lines =
       StreamController<String>.broadcast(sync: true);
@@ -41,19 +42,21 @@ final class DnsLookupJob implements SimJob {
     Ipv4Address? ip,
     String? cname,
     bool notFound = false,
+    bool timedOut = false,
     String? message,
   }) {
     if (_done) return;
     resolvedIp = ip;
     canonicalName = cname;
     nxDomain = notFound;
+    this.timedOut = timedOut;
     _done = true;
     if (message != null && !_lines.isClosed) _lines.add(message);
     _lines.close();
   }
 
   @override
-  void cancel() => complete(notFound: true);
+  void cancel() => complete(notFound: true, timedOut: true);
 }
 
 /// DNS Client & Server module (UDP port 53) supporting A and CNAME records
@@ -79,9 +82,14 @@ final class DnsModule implements ProtocolModule {
   DnsLookupJob startLookup(
     DeviceNode dev,
     String hostname,
-    SimulationEngine engine,
-  ) {
-    final directIp = Ipv4Address.tryParse(hostname.trim());
+    SimulationEngine engine, {
+    Ipv4Address? serverIpOverride,
+    int? srcPortOverride,
+    String? pduTagId,
+  }) {
+    final directIp = serverIpOverride == null
+        ? Ipv4Address.tryParse(hostname.trim())
+        : null;
     if (directIp != null) {
       final job = DnsLookupJob(
         queryId: _nextQueryId++,
@@ -92,7 +100,7 @@ final class DnsModule implements ProtocolModule {
       return job;
     }
 
-    final dnsServer = dev.config.host?.dns;
+    final dnsServer = serverIpOverride ?? dev.config.host?.dns;
     final qid = _nextQueryId++;
     final job = DnsLookupJob(
       queryId: qid,
@@ -100,12 +108,18 @@ final class DnsModule implements ProtocolModule {
       dnsServerIp: dnsServer,
     );
     if (dnsServer == null) {
-      job.complete(notFound: true, message: 'No DNS server configured.');
+      job.complete(
+        notFound: true,
+        timedOut: true,
+        message: 'No DNS server configured.',
+      );
       return job;
     }
 
     _pending[qid] = job;
-    final srcPort = _nextEphemeralPort++;
+    final srcPort = (srcPortOverride != null && srcPortOverride >= 1024)
+        ? srcPortOverride
+        : _nextEphemeralPort++;
     if (_nextEphemeralPort > 65000) _nextEphemeralPort = 49152;
 
     void sendQuery() {
@@ -121,6 +135,7 @@ final class DnsModule implements ProtocolModule {
         srcPort: srcPort,
         dstPort: 53,
         payload: pkt,
+        pduTagId: pduTagId,
         upperOutLayers: [
           OsiLayerStep(
             layerNumber: 7,
@@ -139,7 +154,11 @@ final class DnsModule implements ProtocolModule {
     engine.schedule(4500, () {
       if (!job.isDone) {
         _pending.remove(qid);
-        job.complete(notFound: true, message: 'DNS request timed out.');
+        job.complete(
+          notFound: true,
+          timedOut: true,
+          message: 'DNS request timed out.',
+        );
       }
     });
     return job;

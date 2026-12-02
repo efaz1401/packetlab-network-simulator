@@ -15,12 +15,14 @@ class IosTerminalSheet extends StatefulWidget {
     super.key,
     required this.controller,
     required this.device,
+    this.session,
     this.embedded = false,
     this.autoFocus = true,
   });
 
   final WorkspaceController controller;
   final DeviceNode device;
+  final TerminalSession? session;
   final bool embedded;
   final bool autoFocus;
 
@@ -45,7 +47,7 @@ class _IosTerminalSheetState extends State<IosTerminalSheet> {
   @override
   void initState() {
     super.initState();
-    _session = widget.controller.terminalFor(widget.device.id);
+    _session = widget.session ?? widget.controller.terminalFor(widget.device.id);
     _sub = _session.onChanged.listen((_) {
       if (!mounted) return;
       setState(() {});

@@ -1,0 +1,570 @@
+{
+  "format": "android-packet-tracer",
+  "schemaVersion": 1,
+  "title": "07 — Switch Port Security & SSH Management",
+  "instructions": "1. Press +30s for STP, then open PC-Admin -> Desktop -> Telnet / SSH Client (SSH, 10.70.1.2, admin, cisco123).\n2. Or use PC-Admin -> Command Prompt: run \"ssh -l admin 10.70.1.2\" (notice \"telnet 10.70.1.2\" is refused!).\n3. On SW-SEC CLI run \"show ip ssh\" and \"show port-security interface fa0/1\" to inspect sticky MAC bindings.",
+  "devices": [
+    {
+      "id": "r0",
+      "vendorId": "cisco",
+      "modelId": "cisco_1941",
+      "displayName": "R-MGMT",
+      "x": 270.0,
+      "y": 90.0,
+      "poweredOn": true,
+      "config": {
+        "hostname": "R-MGMT",
+        "domainLookup": true,
+        "passwordEncryption": false,
+        "interfaces": {
+          "GigabitEthernet0/0": {
+            "name": "GigabitEthernet0/0",
+            "adminUp": true,
+            "ip": "10.70.1.1",
+            "mask": "255.255.255.0",
+            "mode": "access"
+          },
+          "GigabitEthernet0/1": {
+            "name": "GigabitEthernet0/1",
+            "adminUp": false,
+            "mode": "access"
+          },
+          "Serial0/0/0": {
+            "name": "Serial0/0/0",
+            "adminUp": false,
+            "mode": "access"
+          },
+          "Serial0/0/1": {
+            "name": "Serial0/0/1",
+            "adminUp": false,
+            "mode": "access"
+          }
+        },
+        "staticRoutes": [],
+        "ipRouting": true,
+        "lines": {
+          "con 0": {
+            "login": false
+          },
+          "vty 0 4": {
+            "login": true
+          }
+        },
+        "vlans": {
+          "1": "default"
+        },
+        "stpPriority": 32768,
+        "dhcpExcluded": [],
+        "dhcpPools": [],
+        "domainName": "lab.local",
+        "rsaKeyBits": 1024,
+        "localUsers": {
+          "admin": "cisco123"
+        },
+        "vtyTransportInput": "ssh",
+        "vtyLoginLocal": true
+      },
+      "startupConfig": {
+        "hostname": "R-MGMT",
+        "domainLookup": true,
+        "passwordEncryption": false,
+        "interfaces": {
+          "GigabitEthernet0/0": {
+            "name": "GigabitEthernet0/0",
+            "adminUp": true,
+            "ip": "10.70.1.1",
+            "mask": "255.255.255.0",
+            "mode": "access"
+          },
+          "GigabitEthernet0/1": {
+            "name": "GigabitEthernet0/1",
+            "adminUp": false,
+            "mode": "access"
+          },
+          "Serial0/0/0": {
+            "name": "Serial0/0/0",
+            "adminUp": false,
+            "mode": "access"
+          },
+          "Serial0/0/1": {
+            "name": "Serial0/0/1",
+            "adminUp": false,
+            "mode": "access"
+          }
+        },
+        "staticRoutes": [],
+        "ipRouting": true,
+        "lines": {
+          "con 0": {
+            "login": false
+          },
+          "vty 0 4": {
+            "login": true
+          }
+        },
+        "vlans": {
+          "1": "default"
+        },
+        "stpPriority": 32768,
+        "dhcpExcluded": [],
+        "dhcpPools": [],
+        "domainName": "lab.local",
+        "rsaKeyBits": 1024,
+        "localUsers": {
+          "admin": "cisco123"
+        },
+        "vtyTransportInput": "ssh",
+        "vtyLoginLocal": true
+      }
+    },
+    {
+      "id": "sw0",
+      "vendorId": "cisco",
+      "modelId": "cisco_2960",
+      "displayName": "SW-SEC",
+      "x": 270.0,
+      "y": 225.0,
+      "poweredOn": true,
+      "config": {
+        "hostname": "SW-SEC",
+        "domainLookup": true,
+        "passwordEncryption": false,
+        "interfaces": {
+          "FastEthernet0/1": {
+            "name": "FastEthernet0/1",
+            "adminUp": true,
+            "mode": "access",
+            "portSecurity": {
+              "enabled": true,
+              "maxMacAddresses": 1,
+              "sticky": true,
+              "violation": "restrict"
+            }
+          },
+          "FastEthernet0/2": {
+            "name": "FastEthernet0/2",
+            "adminUp": true,
+            "mode": "access",
+            "portSecurity": {
+              "enabled": true,
+              "maxMacAddresses": 1,
+              "sticky": true,
+              "violation": "shutdown"
+            }
+          },
+          "FastEthernet0/3": {
+            "name": "FastEthernet0/3",
+            "adminUp": true
+          },
+          "FastEthernet0/4": {
+            "name": "FastEthernet0/4",
+            "adminUp": true
+          },
+          "FastEthernet0/5": {
+            "name": "FastEthernet0/5",
+            "adminUp": true
+          },
+          "FastEthernet0/6": {
+            "name": "FastEthernet0/6",
+            "adminUp": true
+          },
+          "FastEthernet0/7": {
+            "name": "FastEthernet0/7",
+            "adminUp": true
+          },
+          "FastEthernet0/8": {
+            "name": "FastEthernet0/8",
+            "adminUp": true
+          },
+          "FastEthernet0/9": {
+            "name": "FastEthernet0/9",
+            "adminUp": true
+          },
+          "FastEthernet0/10": {
+            "name": "FastEthernet0/10",
+            "adminUp": true
+          },
+          "FastEthernet0/11": {
+            "name": "FastEthernet0/11",
+            "adminUp": true
+          },
+          "FastEthernet0/12": {
+            "name": "FastEthernet0/12",
+            "adminUp": true
+          },
+          "FastEthernet0/13": {
+            "name": "FastEthernet0/13",
+            "adminUp": true
+          },
+          "FastEthernet0/14": {
+            "name": "FastEthernet0/14",
+            "adminUp": true
+          },
+          "FastEthernet0/15": {
+            "name": "FastEthernet0/15",
+            "adminUp": true
+          },
+          "FastEthernet0/16": {
+            "name": "FastEthernet0/16",
+            "adminUp": true
+          },
+          "FastEthernet0/17": {
+            "name": "FastEthernet0/17",
+            "adminUp": true
+          },
+          "FastEthernet0/18": {
+            "name": "FastEthernet0/18",
+            "adminUp": true
+          },
+          "FastEthernet0/19": {
+            "name": "FastEthernet0/19",
+            "adminUp": true
+          },
+          "FastEthernet0/20": {
+            "name": "FastEthernet0/20",
+            "adminUp": true
+          },
+          "FastEthernet0/21": {
+            "name": "FastEthernet0/21",
+            "adminUp": true
+          },
+          "FastEthernet0/22": {
+            "name": "FastEthernet0/22",
+            "adminUp": true
+          },
+          "FastEthernet0/23": {
+            "name": "FastEthernet0/23",
+            "adminUp": true
+          },
+          "FastEthernet0/24": {
+            "name": "FastEthernet0/24",
+            "adminUp": true
+          },
+          "GigabitEthernet0/1": {
+            "name": "GigabitEthernet0/1",
+            "adminUp": true
+          },
+          "GigabitEthernet0/2": {
+            "name": "GigabitEthernet0/2",
+            "adminUp": true
+          },
+          "Vlan1": {
+            "name": "Vlan1",
+            "adminUp": true,
+            "ip": "10.70.1.2",
+            "mask": "255.255.255.0"
+          }
+        },
+        "staticRoutes": [],
+        "defaultGateway": "10.70.1.1",
+        "ipRouting": false,
+        "lines": {
+          "con 0": {
+            "login": false
+          },
+          "vty 0 4": {
+            "login": true
+          }
+        },
+        "vlans": {
+          "1": "default"
+        },
+        "stpPriority": 32768,
+        "dhcpExcluded": [],
+        "dhcpPools": [],
+        "domainName": "lab.local",
+        "rsaKeyBits": 1024,
+        "localUsers": {
+          "admin": "cisco123"
+        },
+        "vtyTransportInput": "ssh",
+        "vtyLoginLocal": true
+      },
+      "startupConfig": {
+        "hostname": "SW-SEC",
+        "domainLookup": true,
+        "passwordEncryption": false,
+        "interfaces": {
+          "FastEthernet0/1": {
+            "name": "FastEthernet0/1",
+            "adminUp": true,
+            "mode": "access",
+            "portSecurity": {
+              "enabled": true,
+              "maxMacAddresses": 1,
+              "sticky": true,
+              "violation": "restrict"
+            }
+          },
+          "FastEthernet0/2": {
+            "name": "FastEthernet0/2",
+            "adminUp": true,
+            "mode": "access",
+            "portSecurity": {
+              "enabled": true,
+              "maxMacAddresses": 1,
+              "sticky": true,
+              "violation": "shutdown"
+            }
+          },
+          "FastEthernet0/3": {
+            "name": "FastEthernet0/3",
+            "adminUp": true
+          },
+          "FastEthernet0/4": {
+            "name": "FastEthernet0/4",
+            "adminUp": true
+          },
+          "FastEthernet0/5": {
+            "name": "FastEthernet0/5",
+            "adminUp": true
+          },
+          "FastEthernet0/6": {
+            "name": "FastEthernet0/6",
+            "adminUp": true
+          },
+          "FastEthernet0/7": {
+            "name": "FastEthernet0/7",
+            "adminUp": true
+          },
+          "FastEthernet0/8": {
+            "name": "FastEthernet0/8",
+            "adminUp": true
+          },
+          "FastEthernet0/9": {
+            "name": "FastEthernet0/9",
+            "adminUp": true
+          },
+          "FastEthernet0/10": {
+            "name": "FastEthernet0/10",
+            "adminUp": true
+          },
+          "FastEthernet0/11": {
+            "name": "FastEthernet0/11",
+            "adminUp": true
+          },
+          "FastEthernet0/12": {
+            "name": "FastEthernet0/12",
+            "adminUp": true
+          },
+          "FastEthernet0/13": {
+            "name": "FastEthernet0/13",
+            "adminUp": true
+          },
+          "FastEthernet0/14": {
+            "name": "FastEthernet0/14",
+            "adminUp": true
+          },
+          "FastEthernet0/15": {
+            "name": "FastEthernet0/15",
+            "adminUp": true
+          },
+          "FastEthernet0/16": {
+            "name": "FastEthernet0/16",
+            "adminUp": true
+          },
+          "FastEthernet0/17": {
+            "name": "FastEthernet0/17",
+            "adminUp": true
+          },
+          "FastEthernet0/18": {
+            "name": "FastEthernet0/18",
+            "adminUp": true
+          },
+          "FastEthernet0/19": {
+            "name": "FastEthernet0/19",
+            "adminUp": true
+          },
+          "FastEthernet0/20": {
+            "name": "FastEthernet0/20",
+            "adminUp": true
+          },
+          "FastEthernet0/21": {
+            "name": "FastEthernet0/21",
+            "adminUp": true
+          },
+          "FastEthernet0/22": {
+            "name": "FastEthernet0/22",
+            "adminUp": true
+          },
+          "FastEthernet0/23": {
+            "name": "FastEthernet0/23",
+            "adminUp": true
+          },
+          "FastEthernet0/24": {
+            "name": "FastEthernet0/24",
+            "adminUp": true
+          },
+          "GigabitEthernet0/1": {
+            "name": "GigabitEthernet0/1",
+            "adminUp": true
+          },
+          "GigabitEthernet0/2": {
+            "name": "GigabitEthernet0/2",
+            "adminUp": true
+          },
+          "Vlan1": {
+            "name": "Vlan1",
+            "adminUp": true,
+            "ip": "10.70.1.2",
+            "mask": "255.255.255.0"
+          }
+        },
+        "staticRoutes": [],
+        "defaultGateway": "10.70.1.1",
+        "ipRouting": false,
+        "lines": {
+          "con 0": {
+            "login": false
+          },
+          "vty 0 4": {
+            "login": true
+          }
+        },
+        "vlans": {
+          "1": "default"
+        },
+        "stpPriority": 32768,
+        "dhcpExcluded": [],
+        "dhcpPools": [],
+        "domainName": "lab.local",
+        "rsaKeyBits": 1024,
+        "localUsers": {
+          "admin": "cisco123"
+        },
+        "vtyTransportInput": "ssh",
+        "vtyLoginLocal": true
+      }
+    },
+    {
+      "id": "pc0",
+      "vendorId": "cisco",
+      "modelId": "generic_pc",
+      "displayName": "PC-Admin",
+      "x": 90.0,
+      "y": 295.0,
+      "poweredOn": true,
+      "config": {
+        "hostname": "PC-Admin",
+        "domainLookup": true,
+        "passwordEncryption": false,
+        "interfaces": {
+          "FastEthernet0": {
+            "name": "FastEthernet0",
+            "adminUp": true,
+            "ip": "10.70.1.10",
+            "mask": "255.255.255.0",
+            "mode": "access"
+          }
+        },
+        "staticRoutes": [],
+        "ipRouting": false,
+        "host": {
+          "dhcp": false,
+          "gateway": "10.70.1.1"
+        },
+        "lines": {
+          "con 0": {
+            "login": false
+          },
+          "vty 0 4": {
+            "login": false
+          }
+        },
+        "vlans": {
+          "1": "default"
+        },
+        "stpPriority": 32768,
+        "dhcpExcluded": [],
+        "dhcpPools": []
+      }
+    },
+    {
+      "id": "pc1",
+      "vendorId": "cisco",
+      "modelId": "generic_pc",
+      "displayName": "PC-User",
+      "x": 450.0,
+      "y": 295.0,
+      "poweredOn": true,
+      "config": {
+        "hostname": "PC-User",
+        "domainLookup": true,
+        "passwordEncryption": false,
+        "interfaces": {
+          "FastEthernet0": {
+            "name": "FastEthernet0",
+            "adminUp": true,
+            "ip": "10.70.1.20",
+            "mask": "255.255.255.0",
+            "mode": "access"
+          }
+        },
+        "staticRoutes": [],
+        "ipRouting": false,
+        "host": {
+          "dhcp": false,
+          "gateway": "10.70.1.1"
+        },
+        "lines": {
+          "con 0": {
+            "login": false
+          },
+          "vty 0 4": {
+            "login": false
+          }
+        },
+        "vlans": {
+          "1": "default"
+        },
+        "stpPriority": 32768,
+        "dhcpExcluded": [],
+        "dhcpPools": []
+      }
+    }
+  ],
+  "links": [
+    {
+      "id": "lnk_1",
+      "cable": "copperStraight",
+      "a": "r0:GigabitEthernet0/0",
+      "b": "sw0:GigabitEthernet0/1"
+    },
+    {
+      "id": "lnk_2",
+      "cable": "copperStraight",
+      "a": "pc0:FastEthernet0",
+      "b": "sw0:FastEthernet0/1"
+    },
+    {
+      "id": "lnk_3",
+      "cable": "copperStraight",
+      "a": "pc1:FastEthernet0",
+      "b": "sw0:FastEthernet0/2"
+    }
+  ],
+  "notes": [
+    {
+      "id": "note_1",
+      "x": 16.0,
+      "y": 36.0,
+      "text": "Mgmt Subnet: 10.70.1.0/24\nR-MGMT: .1  |  SW-SEC: .2",
+      "colorHex": "#FFF59D"
+    },
+    {
+      "id": "note_2",
+      "x": 344.0,
+      "y": 36.0,
+      "text": "SSHv2 Only (1024-bit RSA)\nadmin / cisco123\ntransport input ssh",
+      "colorHex": "#FFF59D"
+    },
+    {
+      "id": "note_3",
+      "x": 180.0,
+      "y": 310.0,
+      "text": "Port Security on Fa0/1-2\nMax 1 MAC + Sticky",
+      "colorHex": "#FFF59D"
+    }
+  ],
+  "scenarios": []
+}

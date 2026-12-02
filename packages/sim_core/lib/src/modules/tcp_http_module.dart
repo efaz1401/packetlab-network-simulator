@@ -55,11 +55,19 @@ final class HttpGetJob implements SimJob {
   );
 }
 
-/// Async virtual-time TCP/23 reachability probe for simulated `telnet <ip>`.
+/// Async virtual-time TCP/22 or TCP/23 reachability probe for simulated Telnet/SSH.
+typedef SshConnectJob = TelnetConnectJob;
+
 final class TelnetConnectJob implements SimJob {
-  TelnetConnectJob({required this.targetIp});
+  TelnetConnectJob({
+    required this.targetIp,
+    this.port = 23,
+    this.username,
+  });
 
   final Ipv4Address targetIp;
+  final int port;
+  final String? username;
   bool connected = false;
   String? targetDeviceId;
   String? error;
@@ -201,10 +209,12 @@ final class _PendingHttpClient {
   bool handshakeDone = false;
 }
 
-/// Simplified Layer 4 TCP & Layer 7 HTTP / Telnet module (ports 80 & 23).
+/// Simplified Layer 4 TCP & Layer 7 HTTP / Telnet / SSH module (ports 80, 23, 22).
 final class TcpHttpModule implements ProtocolModule {
   final Map<int, _PendingHttpClient> _httpClients = <int, _PendingHttpClient>{};
   final Map<int, TelnetConnectJob> _telnetClients = <int, TelnetConnectJob>{};
+  final Map<int, void Function(bool ok)> _complexTcpProbes =
+      <int, void Function(bool ok)>{};
   int _nextEphemeral = 50000;
 
   @override
@@ -218,8 +228,12 @@ final class TcpHttpModule implements ProtocolModule {
     for (final t in _telnetClients.values.toList()) {
       t.cancel();
     }
+    for (final cb in _complexTcpProbes.values.toList()) {
+      cb(false);
+    }
     _httpClients.clear();
     _telnetClients.clear();
+    _complexTcpProbes.clear();
   }
 
   int _allocPort() {
@@ -318,8 +332,35 @@ final class TcpHttpModule implements ProtocolModule {
     DeviceNode dev,
     Ipv4Address targetIp,
     SimulationEngine engine,
-  ) {
-    final job = TelnetConnectJob(targetIp: targetIp);
+  ) =>
+      _startVtyProbe(dev, targetIp, port: 23, engine: engine);
+
+  SshConnectJob startSshProbe(
+    DeviceNode dev,
+    Ipv4Address targetIp,
+    SimulationEngine engine, {
+    String? username,
+  }) =>
+      _startVtyProbe(
+        dev,
+        targetIp,
+        port: 22,
+        username: username,
+        engine: engine,
+      );
+
+  TelnetConnectJob _startVtyProbe(
+    DeviceNode dev,
+    Ipv4Address targetIp, {
+    required int port,
+    String? username,
+    required SimulationEngine engine,
+  }) {
+    final job = TelnetConnectJob(
+      targetIp: targetIp,
+      port: port,
+      username: username,
+    );
     final srcPort = _allocPort();
     _telnetClients[srcPort] = job;
 
@@ -329,7 +370,7 @@ final class TcpHttpModule implements ProtocolModule {
         dev,
         dstIp: targetIp,
         srcPort: srcPort,
-        dstPort: 23,
+        dstPort: port,
         syn: true,
         seq: 1,
         engine: engine,
@@ -342,13 +383,69 @@ final class TcpHttpModule implements ProtocolModule {
     engine.schedule(4500, () {
       if (!job.isDone) {
         _telnetClients.remove(srcPort);
-        job.finish(ok: false, err: '% Connection timed out; remote host not responding');
+        job.finish(
+          ok: false,
+          err: '% Connection timed out; remote host not responding',
+        );
       }
     });
     return job;
   }
 
-  void _sendTcp(
+  /// Sends a one-shot Complex PDU TCP SYN probe and reports SYN-ACK (`true`)
+  /// or RST / timeout (`false`).
+  bool sendTcpProbe(
+    DeviceNode dev, {
+    required Ipv4Address dstIp,
+    required int srcPort,
+    required int dstPort,
+    String? pduTagId,
+    required SimulationEngine engine,
+    required void Function(bool ok) onResult,
+  }) {
+    final effectiveSrcPort =
+        (srcPort >= 1024 && srcPort <= 65535 && !_complexTcpProbes.containsKey(srcPort))
+            ? srcPort
+            : _allocPort();
+    var completed = false;
+    void finish(bool ok) {
+      if (completed) return;
+      completed = true;
+      _complexTcpProbes.remove(effectiveSrcPort);
+      onResult(ok);
+    }
+
+    _complexTcpProbes[effectiveSrcPort] = finish;
+
+    var sentAny = false;
+    void sendSyn() {
+      if (completed) return;
+      final ok = _sendTcp(
+        dev,
+        dstIp: dstIp,
+        srcPort: effectiveSrcPort,
+        dstPort: dstPort,
+        syn: true,
+        seq: 1,
+        pduTagId: pduTagId,
+        engine: engine,
+      );
+      if (ok) sentAny = true;
+    }
+
+    sendSyn();
+    if (!sentAny) {
+      finish(false);
+      return false;
+    }
+    for (final delayMs in const [500, 1200]) {
+      engine.schedule(delayMs, sendSyn);
+    }
+    engine.schedule(4000, () => finish(false));
+    return true;
+  }
+
+  bool _sendTcp(
     DeviceNode dev, {
     required Ipv4Address dstIp,
     required int srcPort,
@@ -360,6 +457,7 @@ final class TcpHttpModule implements ProtocolModule {
     int seq = 1,
     int ackNum = 0,
     PduPayload? payload,
+    String? pduTagId,
     required SimulationEngine engine,
     List<OsiLayerStep>? upperOutLayers,
   }) {
@@ -383,11 +481,12 @@ final class TcpHttpModule implements ProtocolModule {
         action: OsiAction.encapsulate,
       ),
     ];
-    engine.stackFor(dev.id).ipv4!.sendPacket(
+    return engine.stackFor(dev.id).ipv4!.sendPacket(
       dev,
       dstIp: dstIp,
       protocol: 6,
       payload: seg,
+      pduTagId: pduTagId,
       upperOutLayers: outLayers,
       engine: engine,
     );
@@ -495,13 +594,15 @@ final class TcpHttpModule implements ProtocolModule {
       return;
     }
 
-    // 2. Telnet Server on port 23 (Cisco Routers & Switches)
+    // 2. Telnet Server on port 23 & SSH Server on port 22 (Cisco Routers & Switches)
+    final supportsVty = dev.role == DeviceRole.router ||
+        dev.role == DeviceRole.l2Switch ||
+        dev.role == DeviceRole.l3Switch;
     if (seg.dstPort == 23) {
-      final supportsVty = dev.role == DeviceRole.router ||
-          dev.role == DeviceRole.l2Switch ||
-          dev.role == DeviceRole.l3Switch;
+      final transport = dev.config.vtyTransportInput;
+      final allowsTelnet = transport == 'telnet' || transport == 'all';
       if (seg.syn && !seg.ack) {
-        if (supportsVty) {
+        if (supportsVty && allowsTelnet) {
           _sendTcp(
             dev,
             dstIp: ipv4.srcIp,
@@ -519,6 +620,41 @@ final class TcpHttpModule implements ProtocolModule {
             dev,
             dstIp: ipv4.srcIp,
             srcPort: 23,
+            dstPort: seg.srcPort,
+            rst: true,
+            ack: true,
+            ackNum: seg.seq + 1,
+            engine: engine,
+          );
+        }
+      }
+      return;
+    }
+
+    if (seg.dstPort == 22) {
+      final transport = dev.config.vtyTransportInput;
+      final allowsSsh = transport == 'ssh' || transport == 'all';
+      final hasKey = dev.config.rsaKeyBits >= 512 &&
+          (dev.config.domainName?.isNotEmpty ?? false);
+      if (seg.syn && !seg.ack) {
+        if (supportsVty && allowsSsh && hasKey) {
+          _sendTcp(
+            dev,
+            dstIp: ipv4.srcIp,
+            srcPort: 22,
+            dstPort: seg.srcPort,
+            syn: true,
+            ack: true,
+            seq: 10,
+            ackNum: seg.seq + 1,
+            payload: SshPacket(text: dev.id, version: dev.config.sshVersion),
+            engine: engine,
+          );
+        } else {
+          _sendTcp(
+            dev,
+            dstIp: ipv4.srcIp,
+            srcPort: 22,
             dstPort: seg.srcPort,
             rst: true,
             ack: true,
@@ -583,7 +719,7 @@ final class TcpHttpModule implements ProtocolModule {
       return;
     }
 
-    // 4. Telnet Client receiving SYN-ACK / RST
+    // 4. Telnet / SSH Client receiving SYN-ACK / RST
     final telnetJob = _telnetClients[seg.dstPort];
     if (telnetJob != null) {
       _telnetClients.remove(seg.dstPort);
@@ -593,11 +729,38 @@ final class TcpHttpModule implements ProtocolModule {
           err: '% Connection refused by remote host',
         );
       } else if (seg.syn && seg.ack) {
-        final targetId = seg.payload is TelnetPacket
-            ? (seg.payload! as TelnetPacket).text
-            : null;
+        final payload = seg.payload;
+        final targetId = payload is TelnetPacket
+            ? payload.text
+            : (payload is SshPacket ? payload.text : null);
         telnetJob.finish(ok: true, deviceId: targetId);
       }
+      return;
+    }
+
+    // 5. Complex PDU TCP probe response
+    final probeCb = _complexTcpProbes[seg.dstPort];
+    if (probeCb != null) {
+      if (seg.rst) {
+        probeCb(false);
+      } else if (seg.syn && seg.ack) {
+        probeCb(true);
+      }
+      return;
+    }
+
+    // 6. Unhandled listening port: send TCP RST+ACK for incoming SYN
+    if (seg.syn && !seg.ack) {
+      _sendTcp(
+        dev,
+        dstIp: ipv4.srcIp,
+        srcPort: seg.dstPort,
+        dstPort: seg.srcPort,
+        rst: true,
+        ack: true,
+        ackNum: seg.seq + 1,
+        engine: engine,
+      );
     }
   }
 }

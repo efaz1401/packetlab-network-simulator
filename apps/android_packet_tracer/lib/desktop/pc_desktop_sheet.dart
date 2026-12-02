@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:cli_framework/cli_framework.dart';
 import 'package:flutter/material.dart';
 import 'package:sim_core/sim_core.dart';
 import 'package:vendor_cisco/vendor_cisco.dart';
@@ -16,6 +17,7 @@ enum _PcDesktopApp {
   ipConfig,
   commandPrompt,
   webBrowser,
+  sshTelnetClient,
   consoleTerminal,
   serverServices,
 }
@@ -84,6 +86,10 @@ class _PcDesktopSheetState extends State<PcDesktopSheet> {
                   controller: widget.controller,
                   device: widget.device,
                 ),
+                _PcDesktopApp.sshTelnetClient => _SshTelnetClientView(
+                  controller: widget.controller,
+                  device: widget.device,
+                ),
                 _PcDesktopApp.consoleTerminal => _ConsoleTerminalView(
                   controller: widget.controller,
                   device: widget.device,
@@ -105,47 +111,63 @@ class _PcDesktopSheetState extends State<PcDesktopSheet> {
     _PcDesktopApp.ipConfig => 'IP Configuration',
     _PcDesktopApp.commandPrompt => 'Command Prompt',
     _PcDesktopApp.webBrowser => 'Web Browser',
+    _PcDesktopApp.sshTelnetClient => 'Telnet / SSH Client',
     _PcDesktopApp.consoleTerminal => 'Terminal',
     _PcDesktopApp.serverServices => 'Services',
   };
 
   Widget _buildHomeGrid() {
-    return GridView.count(
-      padding: const EdgeInsets.all(16),
-      crossAxisCount: 2,
-      mainAxisSpacing: 12,
-      crossAxisSpacing: 12,
-      childAspectRatio: 1.35,
-      children: [
-        _DesktopTile(
-          icon: Icons.lan_outlined,
-          label: 'IP Configuration',
-          onTap: () => setState(() => _activeApp = _PcDesktopApp.ipConfig),
-        ),
-        _DesktopTile(
-          icon: Icons.terminal,
-          label: 'Command Prompt',
-          onTap: () => setState(() => _activeApp = _PcDesktopApp.commandPrompt),
-        ),
-        _DesktopTile(
-          icon: Icons.public,
-          label: 'Web Browser',
-          onTap: () => setState(() => _activeApp = _PcDesktopApp.webBrowser),
-        ),
-        _DesktopTile(
-          icon: Icons.settings_input_hdmi,
-          label: 'Terminal',
-          onTap: () =>
-              setState(() => _activeApp = _PcDesktopApp.consoleTerminal),
-        ),
-        if (widget.device.role == DeviceRole.server)
-          _DesktopTile(
-            icon: Icons.dns_outlined,
-            label: 'Services',
-            onTap: () =>
-                setState(() => _activeApp = _PcDesktopApp.serverServices),
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final cols = constraints.maxWidth >= 520 ? 3 : 2;
+        return GridView(
+          padding: const EdgeInsets.all(16),
+          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: cols,
+            mainAxisSpacing: 12,
+            crossAxisSpacing: 12,
+            mainAxisExtent: 112,
           ),
-      ],
+          children: [
+            _DesktopTile(
+              icon: Icons.lan_outlined,
+              label: 'IP Configuration',
+              onTap: () => setState(() => _activeApp = _PcDesktopApp.ipConfig),
+            ),
+            _DesktopTile(
+              icon: Icons.terminal,
+              label: 'Command Prompt',
+              onTap: () =>
+                  setState(() => _activeApp = _PcDesktopApp.commandPrompt),
+            ),
+            _DesktopTile(
+              icon: Icons.public,
+              label: 'Web Browser',
+              onTap: () =>
+                  setState(() => _activeApp = _PcDesktopApp.webBrowser),
+            ),
+            _DesktopTile(
+              icon: Icons.settings_ethernet,
+              label: 'Telnet / SSH Client',
+              onTap: () =>
+                  setState(() => _activeApp = _PcDesktopApp.sshTelnetClient),
+            ),
+            _DesktopTile(
+              icon: Icons.settings_input_hdmi,
+              label: 'Terminal',
+              onTap: () =>
+                  setState(() => _activeApp = _PcDesktopApp.consoleTerminal),
+            ),
+            if (widget.device.role == DeviceRole.server)
+              _DesktopTile(
+                icon: Icons.dns_outlined,
+                label: 'Services',
+                onTap: () =>
+                    setState(() => _activeApp = _PcDesktopApp.serverServices),
+              ),
+          ],
+        );
+      },
     );
   }
 }
@@ -168,16 +190,20 @@ class _DesktopTile extends StatelessWidget {
       child: InkWell(
         onTap: onTap,
         child: Padding(
-          padding: const EdgeInsets.all(12),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Icon(icon, size: 36, color: Theme.of(context).colorScheme.primary),
-              const SizedBox(height: 8),
-              Text(
-                label,
-                textAlign: TextAlign.center,
-                style: Theme.of(context).textTheme.labelLarge,
+              Icon(icon, size: 30, color: Theme.of(context).colorScheme.primary),
+              const SizedBox(height: 6),
+              Flexible(
+                child: Text(
+                  label,
+                  textAlign: TextAlign.center,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.labelLarge,
+                ),
               ),
             ],
           ),
@@ -754,7 +780,366 @@ class _WebBrowserViewState extends State<_WebBrowserView> {
   }
 }
 
-class _ConsoleTerminalView extends StatelessWidget {
+class _SshTelnetClientView extends StatefulWidget {
+  const _SshTelnetClientView({
+    required this.controller,
+    required this.device,
+  });
+
+  final WorkspaceController controller;
+  final DeviceNode device;
+
+  @override
+  State<_SshTelnetClientView> createState() => _SshTelnetClientViewState();
+}
+
+class _SshTelnetClientViewState extends State<_SshTelnetClientView> {
+  final _hostCtrl = TextEditingController();
+  final _userCtrl = TextEditingController();
+  final _passCtrl = TextEditingController();
+  bool _useSsh = true;
+  bool _connecting = false;
+  String? _statusMsg;
+
+  TerminalSession? _remoteSession;
+  DeviceNode? _connectedDevice;
+  StreamSubscription<void>? _remoteSub;
+  StreamSubscription<String>? _probeSub;
+  TelnetConnectJob? _activeProbe;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.controller.addListener(_onControllerChanged);
+  }
+
+  @override
+  void dispose() {
+    widget.controller.removeListener(_onControllerChanged);
+    _probeSub?.cancel();
+    _remoteSub?.cancel();
+    _remoteSession?.dispose();
+    _hostCtrl.dispose();
+    _userCtrl.dispose();
+    _passCtrl.dispose();
+    super.dispose();
+  }
+
+  void _onControllerChanged() {
+    final probe = _activeProbe;
+    if (!mounted || probe == null || !probe.isDone || !_connecting) return;
+    _completeProbe(probe);
+  }
+
+  void _disconnect({String? message}) {
+    _remoteSub?.cancel();
+    _remoteSub = null;
+    _remoteSession?.dispose();
+    _remoteSession = null;
+    _connectedDevice = null;
+    if (mounted) {
+      setState(() {
+        _connecting = false;
+        _statusMsg = message;
+      });
+    }
+  }
+
+  void _connect() {
+    final hostText = _hostCtrl.text.trim();
+    if (hostText.isEmpty) {
+      setState(() => _statusMsg = 'Enter a target Host IP or hostname.');
+      return;
+    }
+    final user = _userCtrl.text.trim();
+    if (_useSsh && user.isEmpty) {
+      setState(() => _statusMsg = 'Username is required for SSH.');
+      return;
+    }
+
+    _probeSub?.cancel();
+    _probeSub = null;
+    setState(() {
+      _connecting = true;
+      _statusMsg = 'Connecting to $hostText...';
+    });
+
+    try {
+      final directIp = Ipv4Address.tryParse(hostText);
+      if (directIp != null) {
+        _startProbe(directIp);
+      } else {
+        final dns = widget.controller.engine.startDnsLookup(
+          widget.device.id,
+          hostText,
+        );
+        if (widget.controller.engine.mode == SimMode.realtime && !dns.isDone) {
+          widget.controller.engine.runUntil(() => dns.isDone, maxMs: 5000);
+        }
+        if (dns.isDone) {
+          if (dns.resolvedIp == null) {
+            setState(() {
+              _connecting = false;
+              _statusMsg = 'Could not resolve host "$hostText".';
+            });
+            return;
+          }
+          _startProbe(dns.resolvedIp!);
+        } else {
+          _probeSub = dns.lineStream.listen(
+            (_) {},
+            onDone: () {
+              if (!mounted) return;
+              if (dns.resolvedIp == null) {
+                setState(() {
+                  _connecting = false;
+                  _statusMsg = 'Could not resolve host "$hostText".';
+                });
+              } else {
+                _startProbe(dns.resolvedIp!);
+              }
+            },
+          );
+        }
+      }
+    } on SimulationOverloadException {
+      setState(() {
+        _connecting = false;
+        _statusMsg = _kOverloadErrorMsg;
+      });
+    }
+  }
+
+  void _startProbe(Ipv4Address targetIp) {
+    final engine = widget.controller.engine;
+    final probe = _useSsh
+        ? engine.startSshProbe(
+            widget.device.id,
+            targetIp,
+            username: _userCtrl.text.trim(),
+          )
+        : engine.startTelnetProbe(widget.device.id, targetIp);
+    _activeProbe = probe;
+    if (!probe.isDone) {
+      _probeSub = probe.lineStream.listen(
+        (_) {},
+        onDone: () {
+          if (mounted && identical(_activeProbe, probe)) {
+            _completeProbe(probe);
+          }
+        },
+      );
+    }
+    if (engine.mode == SimMode.realtime && !probe.isDone) {
+      engine.runUntil(() => probe.isDone, maxMs: 5000);
+    }
+    if (probe.isDone) {
+      _completeProbe(probe);
+    }
+  }
+
+  void _completeProbe(TelnetConnectJob probe) {
+    _probeSub?.cancel();
+    _probeSub = null;
+    _activeProbe = null;
+    if (!probe.connected || probe.targetDeviceId == null) {
+      setState(() {
+        _connecting = false;
+        _statusMsg = probe.error ?? '% Connection refused by remote host';
+      });
+      return;
+    }
+
+    final targetDev = widget.controller.topology.devices[probe.targetDeviceId!];
+    if (targetDev == null) {
+      setState(() {
+        _connecting = false;
+        _statusMsg = '% Connection closed by foreign host';
+      });
+      return;
+    }
+
+    final user = _userCtrl.text.trim();
+    final password = _passCtrl.text;
+    final vty = targetDev.config.lines['vty 0 4'] ?? LineConfig();
+    var requireUsernamePrompt = false;
+
+    if (targetDev.config.vtyLoginLocal) {
+      if (_useSsh || user.isNotEmpty) {
+        final expected = targetDev.config.localUsers[user];
+        if (expected == null || expected != password) {
+          setState(() {
+            _connecting = false;
+            _statusMsg = 'Authentication failed (invalid username or password).';
+          });
+          return;
+        }
+      } else {
+        requireUsernamePrompt = true;
+      }
+    } else if (vty.login) {
+      if (vty.password == null || vty.password!.isEmpty) {
+        setState(() {
+          _connecting = false;
+          _statusMsg = 'Password required, but none set on target VTY.';
+        });
+        return;
+      }
+      if (password != vty.password) {
+        setState(() {
+          _connecting = false;
+          _statusMsg = 'Authentication failed (invalid VTY password).';
+        });
+        return;
+      }
+    }
+
+    final dialect = CiscoIosDialect(
+      device: targetDev,
+      topology: widget.controller.topology,
+      engine: widget.controller.engine,
+      isTelnetSession: true,
+      isSshSession: _useSsh,
+      requireVtyUsername: requireUsernamePrompt,
+    );
+    final session = TerminalSession(dialect: dialect);
+    _remoteSub?.cancel();
+    _remoteSession?.dispose();
+    _remoteSub = session.onChanged.listen((_) {
+      if (dialect.sessionClosed) {
+        _disconnect(message: 'Connection closed by foreign host.');
+      }
+    });
+    setState(() {
+      _connecting = false;
+      _statusMsg = null;
+      _connectedDevice = targetDev;
+      _remoteSession = session;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_remoteSession != null && _connectedDevice != null) {
+      final proto = _useSsh ? 'SSHv2' : 'Telnet';
+      final targetName = WorkspaceController.friendlyNameOf(_connectedDevice!);
+      return Column(
+        children: [
+          Container(
+            color: Theme.of(context).colorScheme.surfaceContainerHighest,
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+            child: Row(
+              children: [
+                Icon(
+                  _useSsh ? Icons.lock_outline : Icons.terminal,
+                  size: 16,
+                  color: Theme.of(context).colorScheme.primary,
+                ),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    '$proto connected to $targetName (${_hostCtrl.text.trim()})',
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(context).textTheme.labelMedium,
+                  ),
+                ),
+                TextButton(
+                  style: TextButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
+                  onPressed: () => _disconnect(),
+                  child: const Text('Disconnect'),
+                ),
+              ],
+            ),
+          ),
+          Expanded(
+            child: IosTerminalSheet(
+              controller: widget.controller,
+              device: _connectedDevice!,
+              session: _remoteSession,
+              embedded: true,
+            ),
+          ),
+        ],
+      );
+    }
+
+    return ListView(
+      padding: EdgeInsets.fromLTRB(
+        16,
+        16,
+        16,
+        16 + MediaQuery.viewInsetsOf(context).bottom,
+      ),
+      children: [
+        SegmentedButton<bool>(
+          segments: const [
+            ButtonSegment(value: true, label: Text('SSH')),
+            ButtonSegment(value: false, label: Text('Telnet')),
+          ],
+          selected: {_useSsh},
+          onSelectionChanged: (s) => setState(() {
+            _useSsh = s.first;
+            _statusMsg = null;
+          }),
+        ),
+        const SizedBox(height: 12),
+        TextField(
+          key: const ValueKey('ssh_host_field'),
+          controller: _hostCtrl,
+          autocorrect: false,
+          decoration: const InputDecoration(
+            labelText: 'Host IP / Name',
+            hintText: '192.168.1.1',
+            border: OutlineInputBorder(),
+          ),
+        ),
+        if (_useSsh) ...[
+          const SizedBox(height: 12),
+          TextField(
+            key: const ValueKey('ssh_user_field'),
+            controller: _userCtrl,
+            autocorrect: false,
+            decoration: const InputDecoration(
+              labelText: 'Username',
+              hintText: 'admin',
+              border: OutlineInputBorder(),
+            ),
+          ),
+        ],
+        const SizedBox(height: 12),
+        TextField(
+          key: const ValueKey('ssh_pass_field'),
+          controller: _passCtrl,
+          obscureText: true,
+          autocorrect: false,
+          decoration: const InputDecoration(
+            labelText: 'Password',
+            border: OutlineInputBorder(),
+          ),
+          onSubmitted: (_) => _connecting ? null : _connect(),
+        ),
+        const SizedBox(height: 16),
+        FilledButton.icon(
+          onPressed: _connecting ? null : _connect,
+          icon: Icon(_useSsh ? Icons.lock_open : Icons.login),
+          label: Text(_connecting ? 'Connecting...' : 'Connect'),
+        ),
+        if (_statusMsg != null) ...[
+          const SizedBox(height: 10),
+          Text(
+            _statusMsg!,
+            style: TextStyle(color: Theme.of(context).colorScheme.error),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+class _ConsoleTerminalView extends StatefulWidget {
   const _ConsoleTerminalView({
     required this.controller,
     required this.device,
@@ -764,11 +1149,20 @@ class _ConsoleTerminalView extends StatelessWidget {
   final DeviceNode device;
 
   @override
+  State<_ConsoleTerminalView> createState() => _ConsoleTerminalViewState();
+}
+
+class _ConsoleTerminalViewState extends State<_ConsoleTerminalView> {
+  bool _confirmed = false;
+
+  @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
-      listenable: controller,
+      listenable: widget.controller,
       builder: (context, _) {
-        final peer = controller.topology.findPeer(PortRef(device.id, 'RS232'));
+        final peer = widget.controller.topology.findPeer(
+          PortRef(widget.device.id, 'RS232'),
+        );
         if (peer == null || peer.link.cable != CableType.console) {
           return const Center(
             child: Padding(
@@ -792,10 +1186,84 @@ class _ConsoleTerminalView extends StatelessWidget {
             ),
           );
         }
-        return IosTerminalSheet(
-          controller: controller,
-          device: peer.device,
-          embedded: true,
+        final scheme = Theme.of(context).colorScheme;
+        return Column(
+          children: [
+            if (!_confirmed)
+              Container(
+                width: double.infinity,
+                color: scheme.surfaceContainerHighest,
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                child: Row(
+                  children: [
+                    Icon(Icons.tune, size: 18, color: scheme.primary),
+                    const SizedBox(width: 8),
+                    const Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            'RS-232 Port Configuration',
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          Text(
+                            '9600 bps, 8 Data Bits, Parity None, 1 Stop Bit, Flow Control None',
+                            style: TextStyle(fontSize: 11),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    FilledButton.tonal(
+                      style: FilledButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      ),
+                      onPressed: () => setState(() => _confirmed = true),
+                      child: const Text('Connect'),
+                    ),
+                  ],
+                ),
+              )
+            else
+              Container(
+                width: double.infinity,
+                color: scheme.surfaceContainerHighest,
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
+                child: Row(
+                  children: [
+                    const Expanded(
+                      child: Text(
+                        'RS-232: 9600-8-N-1 (Connected)',
+                        style: TextStyle(fontSize: 11),
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    TextButton(
+                      style: TextButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                        padding: const EdgeInsets.symmetric(horizontal: 6),
+                        minimumSize: Size.zero,
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      ),
+                      onPressed: () => setState(() => _confirmed = false),
+                      child: const Text('Port Settings'),
+                    ),
+                  ],
+                ),
+              ),
+            Expanded(
+              child: IosTerminalSheet(
+                controller: widget.controller,
+                device: peer.device,
+                embedded: true,
+              ),
+            ),
+          ],
         );
       },
     );

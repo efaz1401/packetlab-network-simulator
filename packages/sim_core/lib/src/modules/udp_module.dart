@@ -1,5 +1,6 @@
 import '../engine/frame_event.dart';
 import '../engine/simulation_engine.dart';
+import '../model/device_config.dart';
 import '../model/device_node.dart';
 import '../model/enums.dart';
 import '../net/network_types.dart';
@@ -44,6 +45,7 @@ final class UdpModule implements ProtocolModule {
     Ipv4Address? srcIpOverride,
     String? forceEgressInterface,
     int? ttl,
+    String? pduTagId,
     required SimulationEngine engine,
     List<OsiLayerStep>? upperOutLayers,
   }) {
@@ -69,6 +71,7 @@ final class UdpModule implements ProtocolModule {
       srcIpOverride: srcIpOverride,
       forceEgressInterface: forceEgressInterface,
       ttl: ttl,
+      pduTagId: pduTagId,
       upperOutLayers: outLayers,
       engine: engine,
     );
@@ -108,6 +111,22 @@ final class UdpModule implements ProtocolModule {
     final custom = _handlers[udp.dstPort];
     if (custom != null) {
       custom(dev, ingressIface, frame, ipv4, udp, engine, inLayers);
+    } else {
+      final physPort =
+          dev.config.interfaces[ingressIface]?.parentInterfaceName ??
+          ingressIface;
+      final peerId = dev.tryPort(physPort) != null
+          ? engine.topology.findPeer(PortRef(dev.id, physPort))?.device.id
+          : null;
+      engine.recordFrameEvent(
+        protocol: udp.protocolType,
+        lastDeviceId: peerId,
+        atDeviceId: dev.id,
+        ingressPortName: physPort,
+        inboundFrame: frame,
+        inLayers: inLayers,
+      );
     }
+    engine.notifyUdpDelivered(dev, ipv4, udp);
   }
 }

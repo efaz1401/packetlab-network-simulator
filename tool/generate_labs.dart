@@ -4,7 +4,7 @@ import 'package:cli_framework/cli_framework.dart';
 import 'package:sim_core/sim_core.dart';
 import 'package:vendor_cisco/vendor_cisco.dart';
 
-/// Deterministically generates all 5 bundled `.apt.json` starter labs by running
+/// Deterministically generates all 7 bundled `.apt.json` starter labs by running
 /// real Cisco IOS CLI commands on each router/switch and saving `wr` startup-config.
 void main() {
   final outDir = Directory('apps/android_packet_tracer/assets/labs');
@@ -17,7 +17,9 @@ void main() {
   _writeLab(outDir, '03_router_on_a_stick.apt.json', _buildRouterOnAStick());
   _writeLab(outDir, '04_ospf_and_dhcp.apt.json', _buildOspfAndDhcp());
   _writeLab(outDir, '05_stp_and_web_dns.apt.json', _buildStpAndWebDns());
-  stdout.writeln('Generated 5 starter labs in ${outDir.path}');
+  _writeLab(outDir, '06_nat_pat_and_acl.apt.json', _buildNatPatAndAcl());
+  _writeLab(outDir, '07_port_security_and_ssh.apt.json', _buildPortSecurityAndSsh());
+  stdout.writeln('Generated 7 starter labs in ${outDir.path}');
 }
 
 void _writeLab(Directory dir, String filename, AptDocument doc) {
@@ -347,5 +349,202 @@ AptDocument _buildStpAndWebDns() {
         '1. Press +30s twice and watch SW1 block one redundant link (amber light) via 802.1D STP.\n'
         '2. Inspect SW1 CLI -> "show spanning-tree" to verify Root Bridge and Altn BLK port.\n'
         '3. Open PC0 -> Desktop -> Web Browser and load "http://web.lab.local/index.html".',
+  );
+}
+
+AptDocument _buildNatPatAndAcl() {
+  final b = _LabBuilder();
+  b.add('generic_pc', 'pc0', name: 'PC-Inside', x: 60, y: 215);
+  b.add('generic_pc', 'pc1', name: 'PC-Admin', x: 60, y: 355);
+  b.add('cisco_2960', 'sw0', name: 'SW-LAN', x: 190, y: 285);
+  b.add('cisco_1941', 'r0', name: 'NAT-RTR', x: 330, y: 220);
+  b.add('cisco_1941', 'r1', name: 'ISP-RTR', x: 490, y: 220);
+  final srv = b.add('generic_server', 'srv0', name: 'Public-Web', x: 640, y: 220);
+
+  b.link('pc0:FastEthernet0', 'sw0:FastEthernet0/1');
+  b.link('pc1:FastEthernet0', 'sw0:FastEthernet0/2');
+  b.link('r0:GigabitEthernet0/0', 'sw0:GigabitEthernet0/1');
+  b.link('r0:Serial0/0/0', 'r1:Serial0/0/0', cable: CableType.serialDce);
+  b.link('r1:GigabitEthernet0/0', 'srv0:FastEthernet0');
+
+  b.setHostIp('pc0', '192.168.1.10/24', gateway: '192.168.1.1', dns: '203.0.113.10');
+  b.setHostIp('pc1', '192.168.1.20/24', gateway: '192.168.1.1', dns: '203.0.113.10');
+  b.setHostIp('srv0', '203.0.113.10/24', gateway: '203.0.113.1');
+
+  srv.config.services = ServerServicesConfig(
+    dhcpEnabled: false,
+    dnsEnabled: true,
+    httpEnabled: true,
+    dnsRecords: [
+      DnsRecord(name: 'ext.lab.local', type: DnsRecordType.a, value: '203.0.113.10'),
+    ],
+    httpPages: {
+      '/index.html':
+          '<html><body><h1>Public Web Server</h1><p>Reached ext.lab.local through PAT Overload &amp; Extended ACL FIREWALL!</p></body></html>',
+    },
+  );
+
+  b.ios('sw0', ['en', 'conf t', 'hostname SW-LAN', 'end', 'wr']);
+  b.ios('r0', [
+    'en',
+    'conf t',
+    'hostname NAT-RTR',
+    'int g0/0',
+    'ip add 192.168.1.1 255.255.255.0',
+    'ip nat inside',
+    'no shut',
+    'int s0/0/0',
+    'ip add 198.51.100.1 255.255.255.248',
+    'clock rate 64000',
+    'ip nat outside',
+    'no shut',
+    'exit',
+    'ip route 0.0.0.0 0.0.0.0 198.51.100.2',
+    'access-list 1 permit 192.168.1.0 0.0.0.255',
+    'ip nat inside source static 192.168.1.20 198.51.100.5',
+    'ip nat inside source list 1 interface Serial0/0/0 overload',
+    'ip access-list extended FIREWALL',
+    'deny tcp any host 203.0.113.10 eq 23',
+    'deny tcp host 192.168.1.20 host 203.0.113.10 eq 80',
+    'permit ip any any',
+    'exit',
+    'int g0/0',
+    'ip access-group FIREWALL in',
+    'end',
+    'wr',
+  ]);
+  b.ios('r1', [
+    'en',
+    'conf t',
+    'hostname ISP-RTR',
+    'int s0/0/0',
+    'ip add 198.51.100.2 255.255.255.248',
+    'no shut',
+    'int g0/0',
+    'ip add 203.0.113.1 255.255.255.0',
+    'no shut',
+    'end',
+    'wr',
+  ]);
+
+  b.note(
+    'note_1',
+    20,
+    12,
+    'Inside LAN: 192.168.1.0/24\nPAT Overload on S0/0/0\nStatic NAT: .20 -> 198.51.100.5',
+  );
+  b.note(
+    'note_2',
+    250,
+    12,
+    'ACL FIREWALL (G0/0 in)\nDenies TCP:23 & .20 HTTP\nPermits Web/DNS/ICMP',
+  );
+  b.note(
+    'note_3',
+    465,
+    310,
+    'Public Web + DNS: 203.0.113.10\nhttp://ext.lab.local/index.html',
+  );
+
+  return AptDocument(
+    title: '06 — NAT/PAT & Extended ACL Firewall',
+    topology: b.topology,
+    instructions:
+        '1. Press +30s so SW-LAN STP converges, then open PC-Inside -> Web Browser and load "http://ext.lab.local/index.html".\n'
+        '2. Inspect NAT-RTR CLI -> "show ip nat translations" and "show access-lists" to see PAT overload & ACL hit counts.\n'
+        '3. Try Complex PDU (TCP:23 to 203.0.113.10) or HTTP from PC-Admin (.20) to observe FIREWALL ACL drops.',
+  );
+}
+
+AptDocument _buildPortSecurityAndSsh() {
+  final b = _LabBuilder();
+  b.add('cisco_1941', 'r0', name: 'R-MGMT', x: 270, y: 90);
+  b.add('cisco_2960', 'sw0', name: 'SW-SEC', x: 270, y: 225);
+  b.add('generic_pc', 'pc0', name: 'PC-Admin', x: 90, y: 295);
+  b.add('generic_pc', 'pc1', name: 'PC-User', x: 450, y: 295);
+
+  b.link('r0:GigabitEthernet0/0', 'sw0:GigabitEthernet0/1');
+  b.link('pc0:FastEthernet0', 'sw0:FastEthernet0/1');
+  b.link('pc1:FastEthernet0', 'sw0:FastEthernet0/2');
+
+  b.setHostIp('pc0', '10.70.1.10/24', gateway: '10.70.1.1');
+  b.setHostIp('pc1', '10.70.1.20/24', gateway: '10.70.1.1');
+
+  b.ios('sw0', [
+    'en',
+    'conf t',
+    'hostname SW-SEC',
+    'int fa0/1',
+    'switchport mode access',
+    'switchport port-security',
+    'switchport port-security maximum 1',
+    'switchport port-security mac-address sticky',
+    'switchport port-security violation restrict',
+    'int fa0/2',
+    'switchport mode access',
+    'switchport port-security',
+    'switchport port-security maximum 1',
+    'switchport port-security mac-address sticky',
+    'switchport port-security violation shutdown',
+    'int vlan 1',
+    'ip add 10.70.1.2 255.255.255.0',
+    'no shut',
+    'exit',
+    'ip default-gateway 10.70.1.1',
+    'ip domain-name lab.local',
+    'username admin secret cisco123',
+    'crypto key generate rsa',
+    'ip ssh version 2',
+    'line vty 0 4',
+    'transport input ssh',
+    'login local',
+    'end',
+    'wr',
+  ]);
+  b.ios('r0', [
+    'en',
+    'conf t',
+    'hostname R-MGMT',
+    'int g0/0',
+    'ip add 10.70.1.1 255.255.255.0',
+    'no shut',
+    'exit',
+    'ip domain-name lab.local',
+    'username admin secret cisco123',
+    'crypto key generate rsa',
+    'ip ssh version 2',
+    'line vty 0 4',
+    'transport input ssh',
+    'login local',
+    'end',
+    'wr',
+  ]);
+
+  b.note(
+    'note_1',
+    16,
+    36,
+    'Mgmt Subnet: 10.70.1.0/24\nR-MGMT: .1  |  SW-SEC: .2',
+  );
+  b.note(
+    'note_2',
+    344,
+    36,
+    'SSHv2 Only (1024-bit RSA)\nadmin / cisco123\ntransport input ssh',
+  );
+  b.note(
+    'note_3',
+    180,
+    310,
+    'Port Security on Fa0/1-2\nMax 1 MAC + Sticky',
+  );
+
+  return AptDocument(
+    title: '07 — Switch Port Security & SSH Management',
+    topology: b.topology,
+    instructions:
+        '1. Press +30s for STP, then open PC-Admin -> Desktop -> Telnet / SSH Client (SSH, 10.70.1.2, admin, cisco123).\n'
+        '2. Or use PC-Admin -> Command Prompt: run "ssh -l admin 10.70.1.2" (notice "telnet 10.70.1.2" is refused!).\n'
+        '3. On SW-SEC CLI run "show ip ssh" and "show port-security interface fa0/1" to inspect sticky MAC bindings.',
   );
 }

@@ -30,6 +30,7 @@ class CiscoExecCommands {
     _pingNode(d),
     _tracerouteNode(d),
     _telnetNode(d),
+    _sshNode(d),
     CommandNode.keyword(
       'show',
       help: 'Show running system information',
@@ -73,6 +74,7 @@ class CiscoExecCommands {
     _pingNode(d),
     _tracerouteNode(d),
     _telnetNode(d),
+    _sshNode(d),
     CommandNode.keyword(
       'show',
       help: 'Show running system information',
@@ -319,6 +321,76 @@ class CiscoExecCommands {
     ],
   );
 
+  static CommandNode _sshNode(CiscoIosDialect d) => CommandNode.keyword(
+    'ssh',
+    help: 'Open a secure shell client connection',
+    children: [
+      CommandNode.keyword(
+        '-l',
+        help: 'Log in using this user name',
+        children: [
+          CommandNode.arg(
+            'username',
+            help: 'Username',
+            children: [
+              CommandNode.arg(
+                'target',
+                kind: ArgKind.word,
+                displayToken: '<ip|hostname>',
+                help: 'IPv4 address or hostname of remote host',
+                handler: (ctx, args) => _startSsh(
+                  d,
+                  ctx.userData! as TerminalSession,
+                  args['username']!,
+                  args['target']!,
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+      CommandNode.keyword(
+        '-v',
+        help: 'Specify SSH protocol version',
+        children: [
+          CommandNode.arg(
+            'ver',
+            kind: ArgKind.integer,
+            minInt: 1,
+            maxInt: 2,
+            help: 'SSH protocol version (1 or 2)',
+            children: [
+              CommandNode.keyword(
+                '-l',
+                help: 'Log in using this user name',
+                children: [
+                  CommandNode.arg(
+                    'username',
+                    help: 'Username',
+                    children: [
+                      CommandNode.arg(
+                        'target',
+                        kind: ArgKind.word,
+                        displayToken: '<ip|hostname>',
+                        help: 'IPv4 address or hostname of remote host',
+                        handler: (ctx, args) => _startSsh(
+                          d,
+                          ctx.userData! as TerminalSession,
+                          args['username']!,
+                          args['target']!,
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ],
+      ),
+    ],
+  );
+
   static List<CommandNode> _commonShowChildren(CiscoIosDialect d) => [
     CommandNode.keyword(
       'ip',
@@ -433,6 +505,11 @@ class CiscoExecCommands {
               handler: (_, _) => showIpNatStatistics(d.device, d.engine.clockMs),
             ),
           ],
+        ),
+        CommandNode.keyword(
+          'ssh',
+          help: 'Information on SSH',
+          handler: (_, _) => showIpSsh(d.device),
         ),
       ],
     ),
@@ -677,7 +754,113 @@ class CiscoExecCommands {
     if (targetIp == null) {
       return '% Translating "$targetStr"\n% Unknown host or address, or protocol not running.';
     }
-    final probe = d.engine.startTelnetProbe(d.device.id, targetIp);
+    connectRemoteVty(
+      sourceDevice: d.device,
+      targetIp: targetIp,
+      topology: d.topology,
+      engine: d.engine,
+      session: session,
+      isSsh: false,
+      onAttach: d.attachTelnet,
+    );
+    return '';
+  }
+
+  static String _startSsh(
+    CiscoIosDialect d,
+    TerminalSession session,
+    String username,
+    String targetStr,
+  ) {
+    final targetIp = _resolveHostTarget(d.device, targetStr);
+    if (targetIp == null) {
+      return '% Translating "$targetStr"\n% Unknown host or address, or protocol not running.';
+    }
+    connectRemoteVty(
+      sourceDevice: d.device,
+      targetIp: targetIp,
+      topology: d.topology,
+      engine: d.engine,
+      session: session,
+      isSsh: true,
+      username: username,
+      onAttach: d.attachTelnet,
+    );
+    return '';
+  }
+
+  /// Creates the authenticated/prompting remote [CiscoIosDialect] for a
+  /// connected Telnet or SSH VTY probe, returning `null` if VTY rejects login.
+  static CiscoIosDialect? openVtyDialect(
+    DeviceNode targetDev,
+    Topology topology,
+    SimulationEngine engine, {
+    required Ipv4Address targetIp,
+    required bool isSsh,
+    String? username,
+    required void Function(String line) emitLine,
+  }) {
+    final vty = targetDev.config.lines['vty 0 4'] ?? LineConfig();
+    if (targetDev.config.vtyLoginLocal) {
+      emitLine('Open');
+      emitLine('');
+      emitLine('User Access Verification');
+      if (isSsh) {
+        final expectedPw =
+            username != null ? targetDev.config.localUsers[username] : null;
+        return CiscoIosDialect(
+          device: targetDev,
+          topology: topology,
+          engine: engine,
+          isTelnetSession: true,
+          isSshSession: true,
+          requireVtyPassword: expectedPw,
+          rejectVtyAuth: expectedPw == null,
+        );
+      }
+      return CiscoIosDialect(
+        device: targetDev,
+        topology: topology,
+        engine: engine,
+        isTelnetSession: true,
+        requireVtyUsername: true,
+      );
+    }
+    if (vty.login && (vty.password == null || vty.password!.isEmpty)) {
+      emitLine('Open');
+      emitLine('Password required, but none set');
+      emitLine('[Connection to $targetIp closed by foreign host]');
+      return null;
+    }
+    emitLine('Open');
+    if (vty.login) {
+      emitLine('');
+      emitLine('User Access Verification');
+    }
+    return CiscoIosDialect(
+      device: targetDev,
+      topology: topology,
+      engine: engine,
+      isTelnetSession: true,
+      isSshSession: isSsh,
+      requireVtyPassword: vty.login ? vty.password : null,
+    );
+  }
+
+  /// Runs a TCP:22 (SSH) or TCP:23 (Telnet) probe and attaches the remote CLI.
+  static void connectRemoteVty({
+    required DeviceNode sourceDevice,
+    required Ipv4Address targetIp,
+    required Topology topology,
+    required SimulationEngine engine,
+    required TerminalSession session,
+    required bool isSsh,
+    String? username,
+    required void Function(CiscoIosDialect remote) onAttach,
+  }) {
+    final probe = isSsh
+        ? engine.startSshProbe(sourceDevice.id, targetIp, username: username)
+        : engine.startTelnetProbe(sourceDevice.id, targetIp);
     late final StreamSubscription<String> sub;
     final cliJob = CliJob(
       onCancel: () {
@@ -690,43 +873,48 @@ class CiscoExecCommands {
       (_) {},
       onDone: () {
         if (!probe.connected || probe.targetDeviceId == null) {
-          cliJob.emitLine(probe.error ?? '% Connection timed out; remote host not responding');
+          cliJob.emitLine(
+            probe.error ?? '% Connection timed out; remote host not responding',
+          );
           cliJob.complete();
           return;
         }
-        final targetDev = d.topology.devices[probe.targetDeviceId!];
+        final targetDev = topology.devices[probe.targetDeviceId!];
         if (targetDev == null) {
           cliJob.emitLine('% Connection closed by foreign host');
           cliJob.complete();
           return;
         }
-        final vty = targetDev.config.lines['vty 0 4'] ?? LineConfig();
-        if (vty.login && (vty.password == null || vty.password!.isEmpty)) {
-          cliJob.emitLine('Open');
-          cliJob.emitLine('Password required, but none set');
-          cliJob.emitLine('[Connection to $targetIp closed by foreign host]');
-          cliJob.complete();
-          return;
-        }
-        cliJob.emitLine('Open');
-        if (vty.login) {
-          cliJob.emitLine('');
-          cliJob.emitLine('User Access Verification');
-        }
-        d.attachTelnet(
-          CiscoIosDialect(
-            device: targetDev,
-            topology: d.topology,
-            engine: d.engine,
-            isTelnetSession: true,
-            requireVtyPassword: vty.login ? vty.password : null,
-          ),
+        final remote = openVtyDialect(
+          targetDev,
+          topology,
+          engine,
+          targetIp: targetIp,
+          isSsh: isSsh,
+          username: username,
+          emitLine: cliJob.emitLine,
         );
+        if (remote != null) {
+          onAttach(remote);
+        }
         cliJob.complete();
       },
     );
     session.startJob(cliJob);
-    return '';
+  }
+
+  static String showIpSsh(DeviceNode device) {
+    final cfg = device.config;
+    final enabled =
+        cfg.rsaKeyBits >= 512 && (cfg.domainName?.isNotEmpty ?? false);
+    if (!enabled) {
+      return 'SSH Disabled - version ${cfg.sshVersion}\n'
+          '%Please create RSA keys to enable SSH (and configure an ip domain-name).';
+    }
+    return 'SSH Enabled - version ${cfg.sshVersion}.0\n'
+        'Authentication timeout: 120 secs; Authentication retries: 3\n'
+        'Minimum expected Diffie Hellman key size : 1024 bits\n'
+        'RSA Key size: ${cfg.rsaKeyBits} bits';
   }
 
   static String showIpInterfaceBrief(DeviceNode device) {

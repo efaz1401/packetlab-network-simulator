@@ -26,76 +26,28 @@ Rect _estimateConservativeNoteRect(CanvasNote note) {
 }
 
 void main() {
-  test('all_five_starter_labs_load_and_pass_connectivity', () {
+  test('all_seven_starter_labs_load_with_non_overlapping_notes_and_pass_end_to_end_checks', () {
     final checks = <(String, String, String)>[
       ('assets/labs/01_basic_lan.apt.json', 'pc0', '192.168.1.11'),
       ('assets/labs/02_static_routing.apt.json', 'pc0', '10.0.2.10'),
       ('assets/labs/03_router_on_a_stick.apt.json', 'pc1', '10.0.20.10'),
       ('assets/labs/04_ospf_and_dhcp.apt.json', 'pc0', '192.168.20.10'),
       ('assets/labs/05_stp_and_web_dns.apt.json', 'pc0', '192.168.5.5'),
+      ('assets/labs/06_nat_pat_and_acl.apt.json', 'pc0', '203.0.113.10'),
+      ('assets/labs/07_port_security_and_ssh.apt.json', 'pc0', '10.70.1.2'),
     ];
     final storage = LabStorageService(Directory.systemTemp);
     for (final (path, srcId, dstIp) in checks) {
+      final file = File(path);
+      expect(file.existsSync(), isTrue, reason: 'Missing $path');
       final ctrl = WorkspaceController(startTicker: false);
-      final err = storage.loadFromJsonString(ctrl, File(path).readAsStringSync());
+      final err = storage.loadFromJsonString(ctrl, file.readAsStringSync());
       expect(err, isNull, reason: path);
       expect(ctrl.labInstructions, isNotNull, reason: '$path missing instructions');
-      ctrl.engine.fastForward(45000);
-      if (path.contains('04_ospf_and_dhcp')) {
-        final dhcp = ctrl.engine.startDhcpRenew('pc0', 'FastEthernet0');
-        ctrl.engine.runUntil(() => dhcp.isDone);
-      }
-      final ping = ctrl.engine.startPing(srcId, Ipv4Address.parse(dstIp), count: 4);
-      ctrl.engine.runUntil(() => ping.isDone);
-      expect(
-        ping.result.received,
-        greaterThanOrEqualTo(3),
-        reason: '$path ping $srcId -> $dstIp failed',
-      );
-      if (path.contains('05_stp_and_web_dns')) {
-        final http = ctrl.engine.startHttpGet('pc0', 'http://web.lab.local/index.html');
-        ctrl.engine.runUntil(() => http.isDone);
-        expect(http.response?.statusCode, 200);
-      }
-      ctrl.dispose();
-    }
-  });
 
-  testWidgets('StarterLabsSheet lists all 5 bundled labs', (tester) async {
-    String? pickedAsset;
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: StarterLabsSheet(
-            onSelectAsset: (assetPath) => pickedAsset = assetPath,
-          ),
-        ),
-      ),
-    );
-    expect(find.text('01 — Basic Switched LAN'), findsOneWidget);
-    expect(find.text('05 — Redundant STP Loop + DNS & Web Server'), findsOneWidget);
-    await tester.tap(find.text('01 — Basic Switched LAN'));
-    await tester.pumpAndSettle();
-    expect(pickedAsset, 'assets/labs/01_basic_lan.apt.json');
-  });
-
-  test('starter_lab_notes_never_overlap_devices_or_each_other', () {
-    const labPaths = [
-      'assets/labs/01_basic_lan.apt.json',
-      'assets/labs/02_static_routing.apt.json',
-      'assets/labs/03_router_on_a_stick.apt.json',
-      'assets/labs/04_ospf_and_dhcp.apt.json',
-      'assets/labs/05_stp_and_web_dns.apt.json',
-    ];
-    final storage = LabStorageService(Directory.systemTemp);
-    for (final path in labPaths) {
-      final ctrl = WorkspaceController(startTicker: false);
-      final err = storage.loadFromJsonString(ctrl, File(path).readAsStringSync());
-      expect(err, isNull, reason: path);
-
+      // Zero note/device or note/note overlaps.
       final notes = ctrl.topology.notes;
       final noteRects = [for (final n in notes) _estimateConservativeNoteRect(n)];
-
       for (var i = 0; i < notes.length; i++) {
         final note = notes[i];
         final noteRect = noteRects[i];
@@ -121,7 +73,91 @@ void main() {
           );
         }
       }
+
+      ctrl.engine.fastForward(45000);
+      if (path.contains('04_ospf_and_dhcp')) {
+        final dhcp = ctrl.engine.startDhcpRenew('pc0', 'FastEthernet0');
+        ctrl.engine.runUntil(() => dhcp.isDone);
+      }
+      final ping = ctrl.engine.startPing(srcId, Ipv4Address.parse(dstIp), count: 4);
+      ctrl.engine.runUntil(() => ping.isDone);
+      expect(
+        ping.result.received,
+        greaterThanOrEqualTo(3),
+        reason: '$path ping $srcId -> $dstIp failed',
+      );
+      if (path.contains('05_stp_and_web_dns')) {
+        final http = ctrl.engine.startHttpGet('pc0', 'http://web.lab.local/index.html');
+        ctrl.engine.runUntil(() => http.isDone);
+        expect(http.response?.statusCode, 200);
+      }
+      if (path.contains('06_nat_pat_and_acl')) {
+        // HTTP from PC0 passes Extended ACL and gets PAT-translated.
+        final http = ctrl.engine.startHttpGet('pc0', 'http://ext.lab.local/index.html');
+        ctrl.engine.runUntil(() => http.isDone);
+        expect(http.response?.statusCode, 200);
+        expect(ctrl.topology.devices['r0']!.runtime.natTranslations, isNotEmpty);
+
+        // Telnet to Public-Web is blocked by Extended ACL FIREWALL.
+        final blockedTelnet = ctrl.engine.startTelnetProbe(
+          'pc0',
+          Ipv4Address.parse('203.0.113.10'),
+        );
+        ctrl.engine.runUntil(() => blockedTelnet.isDone, maxMs: 6000);
+        expect(blockedTelnet.connected, isFalse);
+      }
+      if (path.contains('07_port_security_and_ssh')) {
+        // Port Security learned PC-Admin MAC and SSHv2 works while Telnet is refused.
+        final sw0 = ctrl.topology.devices['sw0']!;
+        expect(
+          sw0.config.interfaces['FastEthernet0/1']!.portSecurity?.enabled,
+          isTrue,
+        );
+        final telnetRefused = ctrl.engine.startTelnetProbe(
+          'pc0',
+          Ipv4Address.parse('10.70.1.2'),
+        );
+        ctrl.engine.runUntil(() => telnetRefused.isDone, maxMs: 5000);
+        expect(telnetRefused.connected, isFalse);
+
+        final hostCli = ctrl.hostCliFor('pc0');
+        hostCli.executeLine('ssh -l admin 10.70.1.2');
+        ctrl.engine.runUntil(() => !hostCli.isJobRunning, maxMs: 5000);
+        expect(hostCli.prompt, 'Password: ');
+        hostCli.executeLine('cisco123');
+        expect(hostCli.prompt, 'SW-SEC>');
+      }
       ctrl.dispose();
     }
+  });
+
+  testWidgets('StarterLabsSheet lists all 7 bundled labs', (tester) async {
+    String? pickedAsset;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: StarterLabsSheet(
+            onSelectAsset: (assetPath) => pickedAsset = assetPath,
+          ),
+        ),
+      ),
+    );
+    expect(find.text('01 — Basic Switched LAN'), findsOneWidget);
+    expect(find.text('05 — Redundant STP Loop + DNS & Web Server'), findsOneWidget);
+
+    await tester.scrollUntilVisible(
+      find.text('07 — Switch Port Security & SSH Management'),
+      120,
+    );
+    expect(find.text('06 — NAT/PAT & Extended ACL Firewall'), findsOneWidget);
+    expect(find.text('07 — Switch Port Security & SSH Management'), findsOneWidget);
+
+    await tester.scrollUntilVisible(
+      find.text('01 — Basic Switched LAN'),
+      -120,
+    );
+    await tester.tap(find.text('01 — Basic Switched LAN'));
+    await tester.pumpAndSettle();
+    expect(pickedAsset, 'assets/labs/01_basic_lan.apt.json');
   });
 }

@@ -1,4 +1,5 @@
 import '../model/enums.dart';
+import '../net/network_types.dart';
 import '../pdu/link_frame.dart';
 
 /// Thrown when a single simulation advance exceeds [SimConstants.maxEventsPerStep].
@@ -65,7 +66,7 @@ final class FrameEvent {
   });
 }
 
-/// Tracks a user-created Simple PDU (graphical ping) in the scenario strip.
+/// Tracks a user-created Simple or Complex PDU in the scenario dock.
 final class SimplePduStatus {
   final String id;
   final String sourceDeviceId;
@@ -74,6 +75,11 @@ final class SimplePduStatus {
   PduDeliveryStatus status;
   final String colorHex;
   final int createdAtMs;
+  final Ipv4Address? destIp;
+  final int? srcPort;
+  final int? dstPort;
+  final int periodicIntervalMs;
+  final String? customLabel;
 
   SimplePduStatus({
     required this.id,
@@ -83,6 +89,11 @@ final class SimplePduStatus {
     required this.status,
     required this.colorHex,
     required this.createdAtMs,
+    this.destIp,
+    this.srcPort,
+    this.dstPort,
+    this.periodicIntervalMs = 0,
+    this.customLabel,
   });
 }
 

@@ -21,7 +21,7 @@ enum IosMode {
   extNacl,
 }
 
-enum _AuthPrompt { none, enablePassword, consolePassword, vtyPassword }
+enum _AuthPrompt { none, enablePassword, consolePassword, vtyUsername, vtyPassword }
 
 enum _OutputPipeKind { include, exclude, section, begin }
 
@@ -47,8 +47,12 @@ class CiscoIosDialect implements CliDialect {
     required this.topology,
     required this.engine,
     this.isTelnetSession = false,
+    this.isSshSession = false,
     String? requireVtyPassword,
-  }) : _vtyExpectedPassword = requireVtyPassword {
+    bool requireVtyUsername = false,
+    bool rejectVtyAuth = false,
+  })  : _vtyExpectedPassword = requireVtyPassword,
+        _rejectVtyAuth = rejectVtyAuth {
     _userExecTree = CiscoExecCommands.buildUserExec(this);
     _privExecTree = CiscoExecCommands.buildPrivExec(this);
     _globalConfigTree = CiscoConfigCommands.buildGlobalConfig(this);
@@ -61,7 +65,9 @@ class CiscoIosDialect implements CliDialect {
     _stdNaclTree = CiscoConfigCommands.buildStdNaclConfig(this);
     _extNaclTree = CiscoConfigCommands.buildExtNaclConfig(this);
     if (isTelnetSession) {
-      if (_vtyExpectedPassword != null) {
+      if (requireVtyUsername) {
+        _authPrompt = _AuthPrompt.vtyUsername;
+      } else if (_vtyExpectedPassword != null || _rejectVtyAuth) {
         _authPrompt = _AuthPrompt.vtyPassword;
       }
     } else {
@@ -73,7 +79,9 @@ class CiscoIosDialect implements CliDialect {
   final Topology topology;
   final SimulationEngine engine;
   final bool isTelnetSession;
-  final String? _vtyExpectedPassword;
+  final bool isSshSession;
+  String? _vtyExpectedPassword;
+  bool _rejectVtyAuth;
 
   bool sessionClosed = false;
   IosMode mode = IosMode.userExec;
@@ -124,7 +132,8 @@ class CiscoIosDialect implements CliDialect {
 
   @override
   bool get isAwaitingPassword =>
-      _telnetDialect?.isAwaitingPassword ?? (_authPrompt != _AuthPrompt.none);
+      _telnetDialect?.isAwaitingPassword ??
+      (_authPrompt != _AuthPrompt.none && _authPrompt != _AuthPrompt.vtyUsername);
 
   /// True when the local console session is awaiting `line con 0` authentication.
   bool get isAwaitingConsolePassword =>
@@ -150,6 +159,7 @@ class CiscoIosDialect implements CliDialect {
   @override
   String get prompt {
     if (_telnetDialect != null) return _telnetDialect!.prompt;
+    if (_authPrompt == _AuthPrompt.vtyUsername) return 'Username: ';
     if (isAwaitingPassword) return 'Password: ';
     final h = device.config.hostname;
     switch (mode) {
@@ -396,8 +406,17 @@ class CiscoIosDialect implements CliDialect {
       return '';
     }
 
+    if (_authPrompt == _AuthPrompt.vtyUsername) {
+      final user = line.trim();
+      final expected = device.config.localUsers[user];
+      _vtyExpectedPassword = expected;
+      _rejectVtyAuth = expected == null;
+      _authPrompt = _AuthPrompt.vtyPassword;
+      return '';
+    }
+
     if (_authPrompt == _AuthPrompt.vtyPassword) {
-      if (line.trim() == _vtyExpectedPassword) {
+      if (!_rejectVtyAuth && line.trim() == _vtyExpectedPassword) {
         _authPrompt = _AuthPrompt.none;
         _authAttempts = 0;
         mode = IosMode.userExec;

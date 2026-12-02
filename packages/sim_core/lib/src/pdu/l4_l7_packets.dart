@@ -246,3 +246,41 @@ final class TelnetPacket extends PduPayload {
   @override
   Map<String, String> toHeaderFields() => {'Data': text};
 }
+
+/// Layer 7 lightweight simulated SSHv2 control packet.
+final class SshPacket extends PduPayload {
+  const SshPacket({required this.text, this.version = 2});
+
+  final String text;
+  final int version;
+
+  @override
+  ProtocolType get protocolType => ProtocolType.ssh;
+
+  @override
+  String get shortSummary => 'SSHv$version $text';
+
+  @override
+  Map<String, String> toHeaderFields() => {
+        'Version': 'SSH-$version.0',
+        'Data': text,
+      };
+}
+
+/// Generic application payload used for custom Complex PDU UDP/TCP probes.
+final class ComplexDataPacket extends PduPayload {
+  const ComplexDataPacket({
+    required this.protocolType,
+    this.label = 'Data',
+  });
+
+  @override
+  final ProtocolType protocolType;
+  final String label;
+
+  @override
+  String get shortSummary => label;
+
+  @override
+  Map<String, String> toHeaderFields() => {'Payload': label};
+}

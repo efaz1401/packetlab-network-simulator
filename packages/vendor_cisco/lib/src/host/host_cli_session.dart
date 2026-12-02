@@ -4,6 +4,7 @@ import 'package:cli_framework/cli_framework.dart';
 import 'package:sim_core/sim_core.dart';
 
 import '../ios/cisco_ios_dialect.dart';
+import '../ios/exec_commands.dart';
 
 /// Packet Tracer-style PC/Server Command Prompt session (`C:\>`).
 class HostCliSession extends TerminalSession {
@@ -69,6 +70,8 @@ class HostCliDialect implements CliDialect {
         return _nslookup(tokens, session);
       case 'telnet':
         return _telnet(tokens, session);
+      case 'ssh':
+        return _ssh(tokens, session);
       default:
         return "'${tokens.first}' is not recognized as an internal or external command.";
     }
@@ -81,6 +84,7 @@ class HostCliDialect implements CliDialect {
       '  tracert <ip|host>                Trace route to destination\n'
       '  nslookup <host>                  Query DNS A/CNAME records\n'
       '  telnet <ip>                      Open remote VTY session\n'
+      '  ssh -l <user> <ip>               Open secure SSHv2 VTY session\n'
       '  arp -a | -d                      Display or clear ARP cache\n'
       '  cls                              Clear screen\n'
       '  help                             Show this help message';
@@ -330,45 +334,107 @@ class HostCliDialect implements CliDialect {
     if (tokens.length < 2) return 'Usage: telnet <ip>';
     final targetIp = Ipv4Address.tryParse(tokens[1]);
     if (targetIp == null) return 'Invalid IPv4 address: ${tokens[1]}';
+    CiscoExecCommands.connectRemoteVty(
+      sourceDevice: host,
+      targetIp: targetIp,
+      topology: topology,
+      engine: engine,
+      session: session,
+      isSsh: false,
+      onAttach: (remote) => _telnetDialect = remote,
+    );
+    return '';
+  }
 
-    final probe = engine.startTelnetProbe(host.id, targetIp);
-    final cliJob = CliJob(onCancel: probe.cancel);
-    cliJob.emitLine('Trying $targetIp ...');
-    probe.lineStream.listen(
+  String _ssh(List<String> tokens, TerminalSession session) {
+    String? username;
+    String? targetStr;
+    if (tokens.length >= 4 && tokens[1].toLowerCase() == '-l') {
+      username = tokens[2];
+      targetStr = tokens[3];
+    } else if (tokens.length >= 2 && tokens[1].contains('@')) {
+      final idx = tokens[1].indexOf('@');
+      if (idx > 0 && idx < tokens[1].length - 1) {
+        username = tokens[1].substring(0, idx);
+        targetStr = tokens[1].substring(idx + 1);
+      }
+    }
+    if (username == null || targetStr == null) {
+      return 'Usage: ssh -l <username> <ip|hostname>';
+    }
+
+    final directIp = Ipv4Address.tryParse(targetStr);
+    if (directIp != null) {
+      CiscoExecCommands.connectRemoteVty(
+        sourceDevice: host,
+        targetIp: directIp,
+        topology: topology,
+        engine: engine,
+        session: session,
+        isSsh: true,
+        username: username,
+        onAttach: (remote) => _telnetDialect = remote,
+      );
+      return '';
+    }
+
+    final dns = engine.startDnsLookup(host.id, targetStr);
+    void Function() cancelActive = dns.cancel;
+    StreamSubscription<String>? probeSub;
+    late final StreamSubscription<String> dnsSub;
+    var cancelled = false;
+    final cliJob = CliJob(
+      onCancel: () {
+        cancelled = true;
+        cancelActive();
+        dnsSub.cancel();
+        probeSub?.cancel();
+      },
+    );
+    dnsSub = dns.lineStream.listen(
       (_) {},
       onDone: () {
-        if (!probe.connected || probe.targetDeviceId == null) {
-          cliJob.emitLine(probe.error ?? '% Connection timed out');
+        if (cancelled) return;
+        if (dns.resolvedIp == null) {
+          cliJob.emitLine('Could not resolve host "$targetStr".');
           cliJob.complete();
           return;
         }
-        final targetDev = topology.devices[probe.targetDeviceId!];
-        if (targetDev == null) {
-          cliJob.emitLine('% Connection closed by foreign host');
-          cliJob.complete();
-          return;
-        }
-        final vty = targetDev.config.lines['vty 0 4'] ?? LineConfig();
-        if (vty.login && (vty.password == null || vty.password!.isEmpty)) {
-          cliJob.emitLine('Open');
-          cliJob.emitLine('Password required, but none set');
-          cliJob.emitLine('[Connection to $targetIp closed by foreign host]');
-          cliJob.complete();
-          return;
-        }
-        cliJob.emitLine('Open');
-        if (vty.login) {
-          cliJob.emitLine('');
-          cliJob.emitLine('User Access Verification');
-        }
-        _telnetDialect = CiscoIosDialect(
-          device: targetDev,
-          topology: topology,
-          engine: engine,
-          isTelnetSession: true,
-          requireVtyPassword: vty.login ? vty.password : null,
+        final targetIp = dns.resolvedIp!;
+        cliJob.emitLine('Trying $targetIp ...');
+        final probe = engine.startSshProbe(host.id, targetIp, username: username);
+        cancelActive = probe.cancel;
+        probeSub = probe.lineStream.listen(
+          (_) {},
+          onDone: () {
+            if (!probe.connected || probe.targetDeviceId == null) {
+              cliJob.emitLine(
+                probe.error ?? '% Connection timed out; remote host not responding',
+              );
+              cliJob.complete();
+              return;
+            }
+            final targetDev = topology.devices[probe.targetDeviceId!];
+            if (targetDev == null) {
+              cliJob.emitLine('% Connection closed by foreign host');
+              cliJob.complete();
+              return;
+            }
+            final remote = CiscoExecCommands.openVtyDialect(
+              targetDev,
+              topology,
+              engine,
+              targetIp: targetIp,
+              isSsh: true,
+              username: username,
+              emitLine: cliJob.emitLine,
+            );
+            if (remote != null) {
+              _telnetDialect = remote;
+            }
+            cliJob.complete();
+          },
         );
-        cliJob.complete();
       },
     );
     session.startJob(cliJob);
@@ -384,6 +450,7 @@ class HostCliDialect implements CliDialect {
       'tracert',
       'nslookup',
       'telnet',
+      'ssh',
       'arp',
       'cls',
       'help',
@@ -412,6 +479,7 @@ class HostCliDialect implements CliDialect {
       CliHelpItem('tracert', 'Trace route to destination'),
       CliHelpItem('nslookup', 'Resolve hostname via DNS'),
       CliHelpItem('telnet', 'Open remote VTY session'),
+      CliHelpItem('ssh', 'Open secure SSHv2 VTY session'),
       CliHelpItem('arp', 'Display or clear ARP table'),
     ];
   }

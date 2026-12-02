@@ -16,9 +16,11 @@ import 'sheets/device_config_sheet.dart';
 import 'sheets/device_tables_sheet.dart';
 import 'sheets/port_picker_sheet.dart';
 import 'sheets/workspace_list_sheet.dart';
+import 'simulation/complex_pdu_sheet.dart';
 import 'simulation/event_list_drawer.dart';
 import 'simulation/packet_animation_layer.dart';
 import 'simulation/pdu_inspector_sheet.dart';
+import 'simulation/scenario_dock.dart';
 import 'simulation/simulation_bar.dart';
 import 'state/workspace_controller.dart';
 import 'storage/lab_storage_service.dart';
@@ -99,6 +101,8 @@ class _WorkspaceScreenState extends State<WorkspaceScreen>
   LabStorageService? _storage;
   Timer? _autosaveTimer;
   bool _instructionsExpanded = false;
+  bool _scenarioDockExpanded = true;
+  bool _showScenarioDock = false;
 
   @override
   void initState() {
@@ -410,6 +414,18 @@ class _WorkspaceScreenState extends State<WorkspaceScreen>
     );
   }
 
+  Future<void> _openComplexPdu() async {
+    final sent = await _showAppBottomSheet<bool>(
+      builder: (_) => ComplexPduSheet(controller: _controller),
+    );
+    if (sent == true && mounted) {
+      setState(() {
+        _showScenarioDock = true;
+        _scenarioDockExpanded = true;
+      });
+    }
+  }
+
   Future<void> _openWorkspaceList() async {
     await _showAppBottomSheet<void>(
       builder: (ctx) => FractionallySizedBox(
@@ -541,6 +557,13 @@ class _WorkspaceScreenState extends State<WorkspaceScreen>
         await _openStarterLabs();
       case 'workspace_list':
         await _openWorkspaceList();
+      case 'complex_pdu':
+        await _openComplexPdu();
+      case 'scenario_dock':
+        setState(() {
+          _showScenarioDock = !_showScenarioDock;
+          if (_showScenarioDock) _scenarioDockExpanded = true;
+        });
       case 'new':
         if (!await _confirmDiscardDirtyIfNeeded() || !mounted) return;
         _controller.replaceTopology(Topology());
@@ -680,6 +703,18 @@ class _WorkspaceScreenState extends State<WorkspaceScreen>
                       Icons.list_alt_outlined,
                       'Workspace List',
                     ),
+                    _menuItem(
+                      'complex_pdu',
+                      Icons.send_outlined,
+                      'Complex PDU',
+                    ),
+                    _menuItem(
+                      'scenario_dock',
+                      Icons.layers_outlined,
+                      _showScenarioDock
+                          ? 'Hide Scenario Dock'
+                          : 'Scenario PDU Dock',
+                    ),
                     const PopupMenuDivider(),
                     _menuItem('new', Icons.note_add_outlined, 'New Lab'),
                     _menuItem(
@@ -817,9 +852,26 @@ class _WorkspaceScreenState extends State<WorkspaceScreen>
               ),
             ],
           ),
-          bottomNavigationBar: SimulationBar(
-            controller: _controller,
-            onOpenEvents: _openEventList,
+          bottomNavigationBar: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (_controller.engine.simplePdus.isNotEmpty || _showScenarioDock)
+                ScenarioDock(
+                  controller: _controller,
+                  expanded: _scenarioDockExpanded,
+                  onToggleExpanded: () => setState(
+                    () => _scenarioDockExpanded = !_scenarioDockExpanded,
+                  ),
+                  onOpenComplexPdu: _openComplexPdu,
+                  onCloseEmpty: _controller.engine.simplePdus.isEmpty
+                      ? () => setState(() => _showScenarioDock = false)
+                      : null,
+                ),
+              SimulationBar(
+                controller: _controller,
+                onOpenEvents: _openEventList,
+              ),
+            ],
           ),
           floatingActionButton: _controller.selectedDeviceId != null
               ? null

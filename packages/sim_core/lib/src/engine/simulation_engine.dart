@@ -14,6 +14,7 @@ import '../modules/protocol_module.dart';
 import '../modules/tcp_http_module.dart';
 import '../net/network_types.dart';
 import '../pdu/ipv4_icmp_packet.dart';
+import '../pdu/l4_l7_packets.dart';
 import '../pdu/link_frame.dart';
 import 'frame_event.dart';
 import 'sim_constants.dart';
@@ -61,6 +62,8 @@ final class SimulationEngine {
   List<FrameEvent>? _stepCollector;
   final List<SimplePduStatus> simplePdus = <SimplePduStatus>[];
   final Set<ProtocolType> visibleFilters = Set<ProtocolType>.of(ProtocolType.values);
+  final List<void Function(DeviceNode, Ipv4Packet, UdpDatagram)> _udpComplexListeners =
+      <void Function(DeviceNode, Ipv4Packet, UdpDatagram)>[];
 
   final StreamController<SyslogMessage> _syslogController =
       StreamController<SyslogMessage>.broadcast();
@@ -109,9 +112,11 @@ final class SimulationEngine {
   void pruneDeletedDevice(String deviceId) {
     _stacks.remove(deviceId)?.stopAll(this);
     for (final pdu in simplePdus) {
-      if (pdu.status == PduDeliveryStatus.inProgress &&
-          (pdu.sourceDeviceId == deviceId || pdu.destDeviceId == deviceId)) {
-        pdu.status = PduDeliveryStatus.failed;
+      if (pdu.sourceDeviceId == deviceId || pdu.destDeviceId == deviceId) {
+        cancelTimer('complex_pdu_${pdu.id}');
+        if (pdu.status == PduDeliveryStatus.inProgress) {
+          pdu.status = PduDeliveryStatus.failed;
+        }
       }
     }
     syncStacks();
@@ -520,6 +525,32 @@ final class SimulationEngine {
     return stackFor(srcDeviceId).tcpHttp!.startTelnetProbe(dev, targetIp, this);
   }
 
+  /// Verifies L3 + TCP/22 reachability to [targetIp] for simulated SSH.
+  SshConnectJob startSshProbe(
+    String srcDeviceId,
+    Ipv4Address targetIp, {
+    String? username,
+  }) {
+    syncStacks();
+    final dev = topology.devices[srcDeviceId];
+    if (dev == null) throw ArgumentError('Unknown device "$srcDeviceId"');
+    return stackFor(srcDeviceId).tcpHttp!.startSshProbe(
+      dev,
+      targetIp,
+      this,
+      username: username,
+    );
+  }
+
+  /// Notifies active UDP Complex PDU listeners when [udp] is delivered at [receiver].
+  void notifyUdpDelivered(DeviceNode receiver, Ipv4Packet ipv4, UdpDatagram udp) {
+    for (final cb in List<void Function(DeviceNode, Ipv4Packet, UdpDatagram)>.of(
+      _udpComplexListeners,
+    )) {
+      cb(receiver, ipv4, udp);
+    }
+  }
+
   /// Pings either a literal IPv4 or a DNS hostname (resolving via DNS first).
   HostPingJob startPingTarget(
     String srcDeviceId,
@@ -543,8 +574,7 @@ final class SimulationEngine {
     final src = topology.devices[srcId];
     final dst = topology.devices[dstId];
     if (src == null || dst == null) throw ArgumentError('Unknown device in Simple PDU');
-    final srcIp = _firstActiveIp(src);
-    if (srcIp == null) {
+    if (_firstActiveIp(src) == null) {
       throw StateError('${src.displayName} has no functional IP address.');
     }
     final dstIp = _firstActiveIp(dst);
@@ -559,48 +589,285 @@ final class SimulationEngine {
       status: PduDeliveryStatus.inProgress,
       colorHex: colorHex,
       createdAtMs: _clockMs,
+      destIp: dstIp,
     );
     simplePdus.add(status);
-    final pduId = _nextJobId++;
-    void onIcmp(DeviceNode receiver, Ipv4Packet ipv4, IcmpPacket icmp, int nowMs) {
-      if (icmp.identifier != pduId) return;
-      if (icmp.type == IcmpPacket.typeEchoReply) {
-        status.status = PduDeliveryStatus.successful;
-      } else {
-        status.status = PduDeliveryStatus.failed;
+    _dispatchPduStatus(status);
+    _stateRevision++;
+    notifyChanged();
+    return status;
+  }
+
+  /// Creates and dispatches a Complex PDU (ICMP, TCP, UDP, DNS, or HTTP),
+  /// optionally repeating on [periodicIntervalMs].
+  SimplePduStatus sendComplexPdu({
+    required String srcId,
+    String? dstId,
+    Ipv4Address? dstIp,
+    required ProtocolType protocol,
+    int srcPort = 50000,
+    int? dstPort,
+    String? queryName,
+    String? httpPath,
+    int periodicIntervalMs = 0,
+    String colorHex = '#2196F3',
+  }) {
+    syncStacks();
+    final src = topology.devices[srcId];
+    if (src == null) throw ArgumentError('Unknown source device "$srcId"');
+    if (_firstActiveIp(src) == null) {
+      throw StateError('${src.displayName} has no functional IP address.');
+    }
+    Ipv4Address? resolvedIp = dstIp;
+    var resolvedDstId = dstId;
+    if (resolvedDstId != null) {
+      final dst = topology.devices[resolvedDstId];
+      if (dst == null) throw ArgumentError('Unknown destination device "$resolvedDstId"');
+      resolvedIp ??= _firstActiveIp(dst);
+      if (resolvedIp == null) {
+        throw StateError('${dst.displayName} has no functional IP address.');
       }
-      if (topology.devices.containsKey(srcId)) {
-        stackFor(srcId).icmp?.removeListener(onIcmp);
-      }
-      notifyChanged();
+    } else if (resolvedIp != null) {
+      resolvedDstId = _deviceIdForIp(resolvedIp) ?? resolvedIp.toString();
+    } else {
+      throw ArgumentError('Destination device or IP is required');
     }
 
-    stackFor(srcId).icmp!.addListener(onIcmp);
-    final sent = stackFor(srcId).ipv4!.sendPacket(
-          src,
-          dstIp: dstIp,
-          protocol: 1,
-          payload: IcmpPacket(type: IcmpPacket.typeEchoRequest, identifier: pduId, sequence: 1),
-          pduTagId: status.id,
-          engine: this,
-        );
-    if (!sent) {
-      status.status = PduDeliveryStatus.failed;
-      stackFor(srcId).icmp?.removeListener(onIcmp);
-    } else {
-      schedule(SimConstants.pcEchoTimeoutMs, () {
-        if (status.status == PduDeliveryStatus.inProgress) {
-          status.status = PduDeliveryStatus.failed;
-          if (topology.devices.containsKey(srcId)) {
-            stackFor(srcId).icmp?.removeListener(onIcmp);
+    final effectiveDstPort = switch (protocol) {
+      ProtocolType.tcp => dstPort ?? 80,
+      ProtocolType.udp => dstPort ?? 5000,
+      ProtocolType.dns => dstPort ?? 53,
+      ProtocolType.http => dstPort ?? 80,
+      _ => dstPort,
+    };
+    final label = switch (protocol) {
+      ProtocolType.dns => queryName ?? 'web.lab.local',
+      ProtocolType.http => httpPath ?? '/index.html',
+      _ => null,
+    };
+
+    final status = SimplePduStatus(
+      id: 'pdu_${_nextJobId++}',
+      sourceDeviceId: srcId,
+      destDeviceId: resolvedDstId,
+      type: protocol,
+      status: PduDeliveryStatus.inProgress,
+      colorHex: colorHex,
+      createdAtMs: _clockMs,
+      destIp: resolvedIp,
+      srcPort: srcPort,
+      dstPort: effectiveDstPort,
+      periodicIntervalMs: periodicIntervalMs,
+      customLabel: label,
+    );
+    simplePdus.add(status);
+    _dispatchPduStatus(status);
+    if (periodicIntervalMs > 0) {
+      scheduleTimer(
+        'complex_pdu_${status.id}',
+        periodicIntervalMs,
+        true,
+        () {
+          if (!simplePdus.contains(status) ||
+              !topology.devices.containsKey(status.sourceDeviceId)) {
+            cancelTimer('complex_pdu_${status.id}');
+            return;
           }
+          status.status = PduDeliveryStatus.inProgress;
+          _dispatchPduStatus(status);
+          _stateRevision++;
           notifyChanged();
-        }
-      });
+        },
+      );
     }
     _stateRevision++;
     notifyChanged();
     return status;
+  }
+
+  /// Re-fires an existing PDU entry in [simplePdus] at [index].
+  void replaySimplePdu(int index) {
+    if (index < 0 || index >= simplePdus.length) return;
+    syncStacks();
+    final status = simplePdus[index];
+    status.status = PduDeliveryStatus.inProgress;
+    _dispatchPduStatus(status);
+    _stateRevision++;
+    notifyChanged();
+  }
+
+  /// Deletes the PDU entry at [index] and cancels any periodic timer.
+  void deleteSimplePdu(int index) {
+    if (index < 0 || index >= simplePdus.length) return;
+    final removed = simplePdus.removeAt(index);
+    cancelTimer('complex_pdu_${removed.id}');
+    _stateRevision++;
+    notifyChanged();
+  }
+
+  void _dispatchPduStatus(SimplePduStatus status) {
+    final src = topology.devices[status.sourceDeviceId];
+    if (src == null || _firstActiveIp(src) == null) {
+      status.status = PduDeliveryStatus.failed;
+      return;
+    }
+    final dstDev = topology.devices[status.destDeviceId];
+    final targetIp = status.destIp ?? (dstDev != null ? _firstActiveIp(dstDev) : null);
+    if (targetIp == null) {
+      status.status = PduDeliveryStatus.failed;
+      return;
+    }
+
+    switch (status.type) {
+      case ProtocolType.icmp:
+        final pduId = _nextJobId++;
+        void onIcmp(DeviceNode receiver, Ipv4Packet ipv4, IcmpPacket icmp, int nowMs) {
+          if (icmp.identifier != pduId) return;
+          status.status = icmp.type == IcmpPacket.typeEchoReply
+              ? PduDeliveryStatus.successful
+              : PduDeliveryStatus.failed;
+          if (topology.devices.containsKey(status.sourceDeviceId)) {
+            stackFor(status.sourceDeviceId).icmp?.removeListener(onIcmp);
+          }
+          _stateRevision++;
+          notifyChanged();
+        }
+
+        stackFor(status.sourceDeviceId).icmp!.addListener(onIcmp);
+        final sent = stackFor(status.sourceDeviceId).ipv4!.sendPacket(
+              src,
+              dstIp: targetIp,
+              protocol: 1,
+              payload: IcmpPacket(
+                type: IcmpPacket.typeEchoRequest,
+                identifier: pduId,
+                sequence: 1,
+              ),
+              pduTagId: status.id,
+              engine: this,
+            );
+        if (!sent) {
+          status.status = PduDeliveryStatus.failed;
+          stackFor(status.sourceDeviceId).icmp?.removeListener(onIcmp);
+        } else {
+          schedule(SimConstants.pcEchoTimeoutMs, () {
+            if (status.status == PduDeliveryStatus.inProgress) {
+              status.status = PduDeliveryStatus.failed;
+              if (topology.devices.containsKey(status.sourceDeviceId)) {
+                stackFor(status.sourceDeviceId).icmp?.removeListener(onIcmp);
+              }
+              _stateRevision++;
+              notifyChanged();
+            }
+          });
+        }
+      case ProtocolType.tcp:
+        final sent = stackFor(status.sourceDeviceId).tcpHttp!.sendTcpProbe(
+              src,
+              dstIp: targetIp,
+              srcPort: status.srcPort ?? 50000,
+              dstPort: status.dstPort ?? 80,
+              pduTagId: status.id,
+              engine: this,
+              onResult: (ok) {
+                status.status = ok
+                    ? PduDeliveryStatus.successful
+                    : PduDeliveryStatus.failed;
+                _stateRevision++;
+                notifyChanged();
+              },
+            );
+        if (!sent) {
+          status.status = PduDeliveryStatus.failed;
+        }
+      case ProtocolType.udp:
+        final dstPort = status.dstPort ?? 5000;
+        final srcPort = status.srcPort ?? 50000;
+        var resolved = false;
+        late final void Function(DeviceNode, Ipv4Packet, UdpDatagram) onUdp;
+        onUdp = (receiver, ipv4, udp) {
+          if (resolved || udp.dstPort != dstPort) return;
+          final matchesTarget = receiver.id == status.destDeviceId ||
+              receiver.config.interfaces.values.any((c) => c.ip == targetIp);
+          if (!matchesTarget) return;
+          resolved = true;
+          _udpComplexListeners.remove(onUdp);
+          status.status = PduDeliveryStatus.successful;
+          _stateRevision++;
+          notifyChanged();
+        };
+        _udpComplexListeners.add(onUdp);
+        final sent = stackFor(status.sourceDeviceId).udp!.sendDatagram(
+              src,
+              dstIp: targetIp,
+              srcPort: srcPort,
+              dstPort: dstPort,
+              payload: ComplexDataPacket(
+                protocolType: ProtocolType.udp,
+                label: 'UDP :$dstPort',
+              ),
+              pduTagId: status.id,
+              engine: this,
+            );
+        if (!sent) {
+          resolved = true;
+          _udpComplexListeners.remove(onUdp);
+          status.status = PduDeliveryStatus.failed;
+        } else {
+          schedule(SimConstants.pcEchoTimeoutMs, () {
+            if (!resolved && status.status == PduDeliveryStatus.inProgress) {
+              resolved = true;
+              _udpComplexListeners.remove(onUdp);
+              status.status = PduDeliveryStatus.failed;
+              _stateRevision++;
+              notifyChanged();
+            }
+          });
+        }
+      case ProtocolType.dns:
+        final job = stackFor(status.sourceDeviceId).dns!.startLookup(
+              src,
+              status.customLabel ?? 'web.lab.local',
+              this,
+              serverIpOverride: targetIp,
+              srcPortOverride: status.srcPort,
+              pduTagId: status.id,
+            );
+        job.lineStream.listen(
+          (_) {},
+          onDone: () {
+            status.status = !job.timedOut
+                ? PduDeliveryStatus.successful
+                : PduDeliveryStatus.failed;
+            _stateRevision++;
+            notifyChanged();
+          },
+        );
+      case ProtocolType.http:
+        final path = status.customLabel ?? '/index.html';
+        final job = startHttpGet(status.sourceDeviceId, 'http://$targetIp$path');
+        job.lineStream.listen(
+          (_) {},
+          onDone: () {
+            status.status = job.response?.statusCode == 200
+                ? PduDeliveryStatus.successful
+                : PduDeliveryStatus.failed;
+            _stateRevision++;
+            notifyChanged();
+          },
+        );
+      default:
+        status.status = PduDeliveryStatus.failed;
+    }
+  }
+
+  String? _deviceIdForIp(Ipv4Address ip) {
+    for (final dev in topology.devices.values) {
+      for (final cfg in dev.config.interfaces.values) {
+        if (cfg.ip == ip && cfg.adminUp) return dev.id;
+      }
+    }
+    return null;
   }
 
   Ipv4Address? _firstActiveIp(DeviceNode dev) {
@@ -627,6 +894,7 @@ final class SimulationEngine {
       stack.stopAll(this);
     }
     _stacks.clear();
+    _udpComplexListeners.clear();
     for (final key in _timers.keys.toList()) {
       cancelTimer(key);
     }

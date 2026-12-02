@@ -302,6 +302,43 @@ class CiscoConfigCommands {
           },
         ),
         CommandNode.keyword(
+          'domain-name',
+          help: 'Define the default domain name',
+          children: [
+            CommandNode.arg(
+              'domain',
+              help: 'Default domain name',
+              handler: (_, args) {
+                d.device.config.domainName = args['domain']!;
+                return '';
+              },
+            ),
+          ],
+        ),
+        CommandNode.keyword(
+          'ssh',
+          help: 'Configure SSH options',
+          children: [
+            CommandNode.keyword(
+              'version',
+              help: 'Specify protocol version supported',
+              children: [
+                CommandNode.arg(
+                  'ver',
+                  kind: ArgKind.integer,
+                  minInt: 1,
+                  maxInt: 2,
+                  help: 'SSH protocol version (1 or 2)',
+                  handler: (_, args) {
+                    d.device.config.sshVersion = int.parse(args['ver']!);
+                    return '';
+                  },
+                ),
+              ],
+            ),
+          ],
+        ),
+        CommandNode.keyword(
           'routing',
           help: 'Enable IP routing',
           handler: (_, _) {
@@ -460,6 +497,107 @@ class CiscoConfigCommands {
     _lineJumpNode(d),
     _vlanJumpNode(d),
     _routerJumpNode(d),
+    CommandNode.keyword(
+      'username',
+      help: 'Establish User Name Authentication',
+      children: [
+        CommandNode.arg(
+          'user',
+          help: 'User name',
+          children: [
+            CommandNode.keyword(
+              'secret',
+              help: 'Specify secret for the user',
+              children: [
+                CommandNode.arg(
+                  'pass',
+                  help: 'User secret',
+                  handler: (_, args) {
+                    d.device.config.localUsers[args['user']!] = args['pass']!;
+                    return '';
+                  },
+                ),
+              ],
+            ),
+            CommandNode.keyword(
+              'password',
+              help: 'Specify password for the user',
+              children: [
+                CommandNode.arg(
+                  'pass',
+                  help: 'User password',
+                  handler: (_, args) {
+                    d.device.config.localUsers[args['user']!] = args['pass']!;
+                    return '';
+                  },
+                ),
+              ],
+            ),
+          ],
+        ),
+      ],
+    ),
+    CommandNode.keyword(
+      'crypto',
+      help: 'Encryption module',
+      children: [
+        CommandNode.keyword(
+          'key',
+          help: 'Long term key operations',
+          children: [
+            CommandNode.keyword(
+              'generate',
+              help: 'Generate new keys',
+              children: [
+                CommandNode.keyword(
+                  'rsa',
+                  help: 'Generate RSA keys',
+                  handler: (_, _) => _generateRsaKey(d, 1024),
+                  children: [
+                    CommandNode.keyword(
+                      'general-keys',
+                      help: 'Generate a general purpose RSA key pair',
+                      children: [
+                        CommandNode.keyword(
+                          'modulus',
+                          help: 'Provide key modulus size',
+                          children: [
+                            CommandNode.arg(
+                              'bits',
+                              kind: ArgKind.integer,
+                              minInt: 512,
+                              maxInt: 4096,
+                              help: 'Modulus size in bits (512-4096)',
+                              handler: (_, args) =>
+                                  _generateRsaKey(d, int.parse(args['bits']!)),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                    CommandNode.keyword(
+                      'modulus',
+                      help: 'Provide key modulus size',
+                      children: [
+                        CommandNode.arg(
+                          'bits',
+                          kind: ArgKind.integer,
+                          minInt: 512,
+                          maxInt: 4096,
+                          help: 'Modulus size in bits (512-4096)',
+                          handler: (_, args) =>
+                              _generateRsaKey(d, int.parse(args['bits']!)),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ],
+        ),
+      ],
+    ),
     CommandNode.keyword(
       'spanning-tree',
       help: 'Spanning Tree Subsystem',
@@ -811,6 +949,68 @@ class CiscoConfigCommands {
                     );
                     return '';
                   },
+                ),
+              ],
+            ),
+            CommandNode.keyword(
+              'domain-name',
+              help: 'Remove default domain name',
+              handler: (_, _) {
+                d.device.config.domainName = null;
+                return '';
+              },
+            ),
+            CommandNode.keyword(
+              'ssh',
+              help: 'Revert SSH options',
+              children: [
+                CommandNode.keyword(
+                  'version',
+                  help: 'Reset SSH version to default (2)',
+                  handler: (_, _) {
+                    d.device.config.sshVersion = 2;
+                    return '';
+                  },
+                ),
+              ],
+            ),
+          ],
+        ),
+        CommandNode.keyword(
+          'username',
+          help: 'Remove a local username entry',
+          children: [
+            CommandNode.arg(
+              'user',
+              help: 'User name',
+              handler: (_, args) {
+                d.device.config.localUsers.remove(args['user']!);
+                return '';
+              },
+            ),
+          ],
+        ),
+        CommandNode.keyword(
+          'crypto',
+          help: 'Negate crypto keys',
+          children: [
+            CommandNode.keyword(
+              'key',
+              help: 'Key operations',
+              children: [
+                CommandNode.keyword(
+                  'zeroize',
+                  help: 'Remove RSA keys',
+                  children: [
+                    CommandNode.keyword(
+                      'rsa',
+                      help: 'Remove RSA key pair',
+                      handler: (_, _) {
+                        d.device.config.rsaKeyBits = 0;
+                        return '';
+                      },
+                    ),
+                  ],
                 ),
               ],
             ),
@@ -1637,8 +1837,47 @@ class CiscoConfigCommands {
       help: 'Enable password checking',
       handler: (_, _) {
         d.currentLineConfig.login = true;
+        if (d.activeLine.startsWith('vty')) {
+          d.device.config.vtyLoginLocal = false;
+        }
         return '';
       },
+      children: [
+        CommandNode.keyword(
+          'local',
+          help: 'Local password checking',
+          handler: (_, _) {
+            d.currentLineConfig.login = true;
+            if (d.activeLine.startsWith('vty')) {
+              d.device.config.vtyLoginLocal = true;
+            }
+            return '';
+          },
+        ),
+      ],
+    ),
+    CommandNode.keyword(
+      'transport',
+      help: 'Define transport protocols for line',
+      children: [
+        CommandNode.keyword(
+          'input',
+          help: 'Define which protocols to use when connecting to the terminal server',
+          children: [
+            for (final proto in const ['ssh', 'telnet', 'all', 'none'])
+              CommandNode.keyword(
+                proto,
+                help: 'Allow $proto transport input',
+                handler: (_, _) {
+                  if (d.activeLine.startsWith('vty')) {
+                    d.device.config.vtyTransportInput = proto;
+                  }
+                  return '';
+                },
+              ),
+          ],
+        ),
+      ],
     ),
     CommandNode.keyword(
       'no',
@@ -1657,8 +1896,27 @@ class CiscoConfigCommands {
           help: 'Disable password checking',
           handler: (_, _) {
             d.currentLineConfig.login = false;
+            if (d.activeLine.startsWith('vty')) {
+              d.device.config.vtyLoginLocal = false;
+            }
             return '';
           },
+        ),
+        CommandNode.keyword(
+          'transport',
+          help: 'Reset transport protocol',
+          children: [
+            CommandNode.keyword(
+              'input',
+              help: 'Reset transport input to default',
+              handler: (_, _) {
+                if (d.activeLine.startsWith('vty')) {
+                  d.device.config.vtyTransportInput = 'telnet';
+                }
+                return '';
+              },
+            ),
+          ],
         ),
       ],
     ),
@@ -2700,6 +2958,18 @@ class CiscoConfigCommands {
           ),
         ],
       );
+
+  static String _generateRsaKey(CiscoIosDialect d, int bits) {
+    final domain = d.device.config.domainName;
+    if (domain == null || domain.isEmpty) {
+      return '% Please define a domain-name first.';
+    }
+    d.device.config.rsaKeyBits = bits;
+    final keyName = '${d.device.config.hostname}.$domain';
+    return '% The name for the keys will be: $keyName\n'
+        '% Generating $bits bit RSA keys, keys will be non-exportable...[OK]\n'
+        'Key generation complete ($bits bits)';
+  }
 
   static String _setNatRole(CiscoIosDialect d, NatRole role) {
     if (d.device.role == DeviceRole.l2Switch) {

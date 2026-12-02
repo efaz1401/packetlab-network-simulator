@@ -269,6 +269,58 @@ class WorkspaceController extends ChangeNotifier {
     return null;
   }
 
+  /// Creates and sends a Complex PDU (ICMP, TCP, UDP, DNS, HTTP).
+  /// Returns `null` on success or a friendly error message.
+  String? triggerComplexPdu({
+    required String srcId,
+    String? dstId,
+    Ipv4Address? dstIp,
+    required ProtocolType protocol,
+    int srcPort = 50000,
+    int? dstPort,
+    String? queryName,
+    String? httpPath,
+    int periodicIntervalMs = 0,
+  }) {
+    try {
+      engine.sendComplexPdu(
+        srcId: srcId,
+        dstId: dstId,
+        dstIp: dstIp,
+        protocol: protocol,
+        srcPort: srcPort,
+        dstPort: dstPort,
+        queryName: queryName,
+        httpPath: httpPath,
+        periodicIntervalMs: periodicIntervalMs,
+      );
+    } on StateError catch (e) {
+      return e.message;
+    } on ArgumentError catch (e) {
+      return e.message.toString();
+    }
+    if (engine.mode == SimMode.simulation && engine.historyLog.isNotEmpty) {
+      _setEnvelopesFor([engine.historyLog.last]);
+    }
+    notifyListeners();
+    return null;
+  }
+
+  /// Re-fires an existing scenario PDU at [index].
+  void replaySimplePdu(int index) {
+    engine.replaySimplePdu(index);
+    if (engine.mode == SimMode.simulation && engine.historyLog.isNotEmpty) {
+      _setEnvelopesFor([engine.historyLog.last]);
+    }
+    notifyListeners();
+  }
+
+  /// Removes the scenario PDU at [index] and cancels any periodic timer.
+  void deleteSimplePdu(int index) {
+    engine.deleteSimplePdu(index);
+    notifyListeners();
+  }
+
   void toggleProtocolFilter(ProtocolType protocol) {
     if (engine.visibleFilters.contains(protocol)) {
       engine.visibleFilters.remove(protocol);
@@ -371,6 +423,8 @@ class WorkspaceController extends ChangeNotifier {
     ProtocolType.dhcp => const Color(0xFF283593),
     ProtocolType.dns => const Color(0xFF00695C),
     ProtocolType.http || ProtocolType.tcp => const Color(0xFFAD1457),
+    ProtocolType.ssh => const Color(0xFF00897B),
+    ProtocolType.udp => const Color(0xFF5E35B1),
     ProtocolType.rip => const Color(0xFF558B2F),
     ProtocolType.ospf => const Color(0xFFD84315),
     _ => const Color(0xFF455A64),

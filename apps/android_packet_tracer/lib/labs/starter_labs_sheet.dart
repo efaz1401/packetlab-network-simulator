@@ -46,9 +46,21 @@ const List<StarterLabMeta> bundledStarterLabs = [
     subtitle: '2× Catalyst 2960 STP blocking + Server-PT DNS & HTTP',
     icon: Icons.public,
   ),
+  StarterLabMeta(
+    assetPath: 'assets/labs/06_nat_pat_and_acl.apt.json',
+    title: '06 — NAT/PAT & Extended ACL Firewall',
+    subtitle: 'Static NAT + PAT Overload + Extended ACL firewall filtering',
+    icon: Icons.security,
+  ),
+  StarterLabMeta(
+    assetPath: 'assets/labs/07_port_security_and_ssh.apt.json',
+    title: '07 — Switch Port Security & SSH Management',
+    subtitle: 'Catalyst 2960 sticky MAC security + SSHv2 + RSA keys',
+    icon: Icons.vpn_lock,
+  ),
 ];
 
-/// Modal sheet allowing one-tap loading of any of the 5 bundled starter labs.
+/// Modal sheet allowing one-tap loading of any of the 7 bundled starter labs.
 class StarterLabsSheet extends StatelessWidget {
   const StarterLabsSheet({
     super.key,

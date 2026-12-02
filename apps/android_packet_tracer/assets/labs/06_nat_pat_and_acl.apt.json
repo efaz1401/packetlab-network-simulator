@@ -1,0 +1,810 @@
+{
+  "format": "android-packet-tracer",
+  "schemaVersion": 1,
+  "title": "06 — NAT/PAT & Extended ACL Firewall",
+  "instructions": "1. Press +30s so SW-LAN STP converges, then open PC-Inside -> Web Browser and load \"http://ext.lab.local/index.html\".\n2. Inspect NAT-RTR CLI -> \"show ip nat translations\" and \"show access-lists\" to see PAT overload & ACL hit counts.\n3. Try Complex PDU (TCP:23 to 203.0.113.10) or HTTP from PC-Admin (.20) to observe FIREWALL ACL drops.",
+  "devices": [
+    {
+      "id": "pc0",
+      "vendorId": "cisco",
+      "modelId": "generic_pc",
+      "displayName": "PC-Inside",
+      "x": 60.0,
+      "y": 215.0,
+      "poweredOn": true,
+      "config": {
+        "hostname": "PC-Inside",
+        "domainLookup": true,
+        "passwordEncryption": false,
+        "interfaces": {
+          "FastEthernet0": {
+            "name": "FastEthernet0",
+            "adminUp": true,
+            "ip": "192.168.1.10",
+            "mask": "255.255.255.0",
+            "mode": "access"
+          }
+        },
+        "staticRoutes": [],
+        "ipRouting": false,
+        "host": {
+          "dhcp": false,
+          "gateway": "192.168.1.1",
+          "dns": "203.0.113.10"
+        },
+        "lines": {
+          "con 0": {
+            "login": false
+          },
+          "vty 0 4": {
+            "login": false
+          }
+        },
+        "vlans": {
+          "1": "default"
+        },
+        "stpPriority": 32768,
+        "dhcpExcluded": [],
+        "dhcpPools": []
+      }
+    },
+    {
+      "id": "pc1",
+      "vendorId": "cisco",
+      "modelId": "generic_pc",
+      "displayName": "PC-Admin",
+      "x": 60.0,
+      "y": 355.0,
+      "poweredOn": true,
+      "config": {
+        "hostname": "PC-Admin",
+        "domainLookup": true,
+        "passwordEncryption": false,
+        "interfaces": {
+          "FastEthernet0": {
+            "name": "FastEthernet0",
+            "adminUp": true,
+            "ip": "192.168.1.20",
+            "mask": "255.255.255.0",
+            "mode": "access"
+          }
+        },
+        "staticRoutes": [],
+        "ipRouting": false,
+        "host": {
+          "dhcp": false,
+          "gateway": "192.168.1.1",
+          "dns": "203.0.113.10"
+        },
+        "lines": {
+          "con 0": {
+            "login": false
+          },
+          "vty 0 4": {
+            "login": false
+          }
+        },
+        "vlans": {
+          "1": "default"
+        },
+        "stpPriority": 32768,
+        "dhcpExcluded": [],
+        "dhcpPools": []
+      }
+    },
+    {
+      "id": "sw0",
+      "vendorId": "cisco",
+      "modelId": "cisco_2960",
+      "displayName": "SW-LAN",
+      "x": 190.0,
+      "y": 285.0,
+      "poweredOn": true,
+      "config": {
+        "hostname": "SW-LAN",
+        "domainLookup": true,
+        "passwordEncryption": false,
+        "interfaces": {
+          "FastEthernet0/1": {
+            "name": "FastEthernet0/1",
+            "adminUp": true
+          },
+          "FastEthernet0/2": {
+            "name": "FastEthernet0/2",
+            "adminUp": true
+          },
+          "FastEthernet0/3": {
+            "name": "FastEthernet0/3",
+            "adminUp": true
+          },
+          "FastEthernet0/4": {
+            "name": "FastEthernet0/4",
+            "adminUp": true
+          },
+          "FastEthernet0/5": {
+            "name": "FastEthernet0/5",
+            "adminUp": true
+          },
+          "FastEthernet0/6": {
+            "name": "FastEthernet0/6",
+            "adminUp": true
+          },
+          "FastEthernet0/7": {
+            "name": "FastEthernet0/7",
+            "adminUp": true
+          },
+          "FastEthernet0/8": {
+            "name": "FastEthernet0/8",
+            "adminUp": true
+          },
+          "FastEthernet0/9": {
+            "name": "FastEthernet0/9",
+            "adminUp": true
+          },
+          "FastEthernet0/10": {
+            "name": "FastEthernet0/10",
+            "adminUp": true
+          },
+          "FastEthernet0/11": {
+            "name": "FastEthernet0/11",
+            "adminUp": true
+          },
+          "FastEthernet0/12": {
+            "name": "FastEthernet0/12",
+            "adminUp": true
+          },
+          "FastEthernet0/13": {
+            "name": "FastEthernet0/13",
+            "adminUp": true
+          },
+          "FastEthernet0/14": {
+            "name": "FastEthernet0/14",
+            "adminUp": true
+          },
+          "FastEthernet0/15": {
+            "name": "FastEthernet0/15",
+            "adminUp": true
+          },
+          "FastEthernet0/16": {
+            "name": "FastEthernet0/16",
+            "adminUp": true
+          },
+          "FastEthernet0/17": {
+            "name": "FastEthernet0/17",
+            "adminUp": true
+          },
+          "FastEthernet0/18": {
+            "name": "FastEthernet0/18",
+            "adminUp": true
+          },
+          "FastEthernet0/19": {
+            "name": "FastEthernet0/19",
+            "adminUp": true
+          },
+          "FastEthernet0/20": {
+            "name": "FastEthernet0/20",
+            "adminUp": true
+          },
+          "FastEthernet0/21": {
+            "name": "FastEthernet0/21",
+            "adminUp": true
+          },
+          "FastEthernet0/22": {
+            "name": "FastEthernet0/22",
+            "adminUp": true
+          },
+          "FastEthernet0/23": {
+            "name": "FastEthernet0/23",
+            "adminUp": true
+          },
+          "FastEthernet0/24": {
+            "name": "FastEthernet0/24",
+            "adminUp": true
+          },
+          "GigabitEthernet0/1": {
+            "name": "GigabitEthernet0/1",
+            "adminUp": true
+          },
+          "GigabitEthernet0/2": {
+            "name": "GigabitEthernet0/2",
+            "adminUp": true
+          },
+          "Vlan1": {
+            "name": "Vlan1",
+            "adminUp": false
+          }
+        },
+        "staticRoutes": [],
+        "ipRouting": false,
+        "lines": {
+          "con 0": {
+            "login": false
+          },
+          "vty 0 4": {
+            "login": false
+          }
+        },
+        "vlans": {
+          "1": "default"
+        },
+        "stpPriority": 32768,
+        "dhcpExcluded": [],
+        "dhcpPools": []
+      },
+      "startupConfig": {
+        "hostname": "SW-LAN",
+        "domainLookup": true,
+        "passwordEncryption": false,
+        "interfaces": {
+          "FastEthernet0/1": {
+            "name": "FastEthernet0/1",
+            "adminUp": true
+          },
+          "FastEthernet0/2": {
+            "name": "FastEthernet0/2",
+            "adminUp": true
+          },
+          "FastEthernet0/3": {
+            "name": "FastEthernet0/3",
+            "adminUp": true
+          },
+          "FastEthernet0/4": {
+            "name": "FastEthernet0/4",
+            "adminUp": true
+          },
+          "FastEthernet0/5": {
+            "name": "FastEthernet0/5",
+            "adminUp": true
+          },
+          "FastEthernet0/6": {
+            "name": "FastEthernet0/6",
+            "adminUp": true
+          },
+          "FastEthernet0/7": {
+            "name": "FastEthernet0/7",
+            "adminUp": true
+          },
+          "FastEthernet0/8": {
+            "name": "FastEthernet0/8",
+            "adminUp": true
+          },
+          "FastEthernet0/9": {
+            "name": "FastEthernet0/9",
+            "adminUp": true
+          },
+          "FastEthernet0/10": {
+            "name": "FastEthernet0/10",
+            "adminUp": true
+          },
+          "FastEthernet0/11": {
+            "name": "FastEthernet0/11",
+            "adminUp": true
+          },
+          "FastEthernet0/12": {
+            "name": "FastEthernet0/12",
+            "adminUp": true
+          },
+          "FastEthernet0/13": {
+            "name": "FastEthernet0/13",
+            "adminUp": true
+          },
+          "FastEthernet0/14": {
+            "name": "FastEthernet0/14",
+            "adminUp": true
+          },
+          "FastEthernet0/15": {
+            "name": "FastEthernet0/15",
+            "adminUp": true
+          },
+          "FastEthernet0/16": {
+            "name": "FastEthernet0/16",
+            "adminUp": true
+          },
+          "FastEthernet0/17": {
+            "name": "FastEthernet0/17",
+            "adminUp": true
+          },
+          "FastEthernet0/18": {
+            "name": "FastEthernet0/18",
+            "adminUp": true
+          },
+          "FastEthernet0/19": {
+            "name": "FastEthernet0/19",
+            "adminUp": true
+          },
+          "FastEthernet0/20": {
+            "name": "FastEthernet0/20",
+            "adminUp": true
+          },
+          "FastEthernet0/21": {
+            "name": "FastEthernet0/21",
+            "adminUp": true
+          },
+          "FastEthernet0/22": {
+            "name": "FastEthernet0/22",
+            "adminUp": true
+          },
+          "FastEthernet0/23": {
+            "name": "FastEthernet0/23",
+            "adminUp": true
+          },
+          "FastEthernet0/24": {
+            "name": "FastEthernet0/24",
+            "adminUp": true
+          },
+          "GigabitEthernet0/1": {
+            "name": "GigabitEthernet0/1",
+            "adminUp": true
+          },
+          "GigabitEthernet0/2": {
+            "name": "GigabitEthernet0/2",
+            "adminUp": true
+          },
+          "Vlan1": {
+            "name": "Vlan1",
+            "adminUp": false
+          }
+        },
+        "staticRoutes": [],
+        "ipRouting": false,
+        "lines": {
+          "con 0": {
+            "login": false
+          },
+          "vty 0 4": {
+            "login": false
+          }
+        },
+        "vlans": {
+          "1": "default"
+        },
+        "stpPriority": 32768,
+        "dhcpExcluded": [],
+        "dhcpPools": []
+      }
+    },
+    {
+      "id": "r0",
+      "vendorId": "cisco",
+      "modelId": "cisco_1941",
+      "displayName": "NAT-RTR",
+      "x": 330.0,
+      "y": 220.0,
+      "poweredOn": true,
+      "config": {
+        "hostname": "NAT-RTR",
+        "domainLookup": true,
+        "passwordEncryption": false,
+        "interfaces": {
+          "GigabitEthernet0/0": {
+            "name": "GigabitEthernet0/0",
+            "adminUp": true,
+            "ip": "192.168.1.1",
+            "mask": "255.255.255.0",
+            "mode": "access",
+            "aclIn": "FIREWALL",
+            "natRole": "inside"
+          },
+          "GigabitEthernet0/1": {
+            "name": "GigabitEthernet0/1",
+            "adminUp": false,
+            "mode": "access"
+          },
+          "Serial0/0/0": {
+            "name": "Serial0/0/0",
+            "adminUp": true,
+            "ip": "198.51.100.1",
+            "mask": "255.255.255.248",
+            "clockRate": 64000,
+            "mode": "access",
+            "natRole": "outside"
+          },
+          "Serial0/0/1": {
+            "name": "Serial0/0/1",
+            "adminUp": false,
+            "mode": "access"
+          }
+        },
+        "staticRoutes": [
+          {
+            "network": "0.0.0.0",
+            "mask": "0.0.0.0",
+            "nextHop": "198.51.100.2",
+            "ad": 1
+          }
+        ],
+        "ipRouting": true,
+        "lines": {
+          "con 0": {
+            "login": false
+          },
+          "vty 0 4": {
+            "login": false
+          }
+        },
+        "vlans": {
+          "1": "default"
+        },
+        "stpPriority": 32768,
+        "dhcpExcluded": [],
+        "dhcpPools": [],
+        "accessLists": {
+          "1": {
+            "name": "1",
+            "type": "standard",
+            "entries": [
+              {
+                "action": "permit",
+                "srcIp": "192.168.1.0",
+                "srcWildcard": "0.0.0.255"
+              }
+            ]
+          },
+          "FIREWALL": {
+            "name": "FIREWALL",
+            "type": "extended",
+            "entries": [
+              {
+                "action": "deny",
+                "protocol": "tcp",
+                "dstIp": "203.0.113.10",
+                "dstWildcard": "0.0.0.0",
+                "dstPortEq": 23
+              },
+              {
+                "action": "deny",
+                "protocol": "tcp",
+                "srcIp": "192.168.1.20",
+                "srcWildcard": "0.0.0.0",
+                "dstIp": "203.0.113.10",
+                "dstWildcard": "0.0.0.0",
+                "dstPortEq": 80
+              },
+              {
+                "action": "permit"
+              }
+            ]
+          }
+        },
+        "staticNatRules": [
+          {
+            "insideLocal": "192.168.1.20",
+            "insideGlobal": "198.51.100.5"
+          }
+        ],
+        "patRules": [
+          {
+            "aclName": "1",
+            "outsideInterface": "Serial0/0/0"
+          }
+        ]
+      },
+      "startupConfig": {
+        "hostname": "NAT-RTR",
+        "domainLookup": true,
+        "passwordEncryption": false,
+        "interfaces": {
+          "GigabitEthernet0/0": {
+            "name": "GigabitEthernet0/0",
+            "adminUp": true,
+            "ip": "192.168.1.1",
+            "mask": "255.255.255.0",
+            "mode": "access",
+            "aclIn": "FIREWALL",
+            "natRole": "inside"
+          },
+          "GigabitEthernet0/1": {
+            "name": "GigabitEthernet0/1",
+            "adminUp": false,
+            "mode": "access"
+          },
+          "Serial0/0/0": {
+            "name": "Serial0/0/0",
+            "adminUp": true,
+            "ip": "198.51.100.1",
+            "mask": "255.255.255.248",
+            "clockRate": 64000,
+            "mode": "access",
+            "natRole": "outside"
+          },
+          "Serial0/0/1": {
+            "name": "Serial0/0/1",
+            "adminUp": false,
+            "mode": "access"
+          }
+        },
+        "staticRoutes": [
+          {
+            "network": "0.0.0.0",
+            "mask": "0.0.0.0",
+            "nextHop": "198.51.100.2",
+            "ad": 1
+          }
+        ],
+        "ipRouting": true,
+        "lines": {
+          "con 0": {
+            "login": false
+          },
+          "vty 0 4": {
+            "login": false
+          }
+        },
+        "vlans": {
+          "1": "default"
+        },
+        "stpPriority": 32768,
+        "dhcpExcluded": [],
+        "dhcpPools": [],
+        "accessLists": {
+          "1": {
+            "name": "1",
+            "type": "standard",
+            "entries": [
+              {
+                "action": "permit",
+                "srcIp": "192.168.1.0",
+                "srcWildcard": "0.0.0.255"
+              }
+            ]
+          },
+          "FIREWALL": {
+            "name": "FIREWALL",
+            "type": "extended",
+            "entries": [
+              {
+                "action": "deny",
+                "protocol": "tcp",
+                "dstIp": "203.0.113.10",
+                "dstWildcard": "0.0.0.0",
+                "dstPortEq": 23
+              },
+              {
+                "action": "deny",
+                "protocol": "tcp",
+                "srcIp": "192.168.1.20",
+                "srcWildcard": "0.0.0.0",
+                "dstIp": "203.0.113.10",
+                "dstWildcard": "0.0.0.0",
+                "dstPortEq": 80
+              },
+              {
+                "action": "permit"
+              }
+            ]
+          }
+        },
+        "staticNatRules": [
+          {
+            "insideLocal": "192.168.1.20",
+            "insideGlobal": "198.51.100.5"
+          }
+        ],
+        "patRules": [
+          {
+            "aclName": "1",
+            "outsideInterface": "Serial0/0/0"
+          }
+        ]
+      }
+    },
+    {
+      "id": "r1",
+      "vendorId": "cisco",
+      "modelId": "cisco_1941",
+      "displayName": "ISP-RTR",
+      "x": 490.0,
+      "y": 220.0,
+      "poweredOn": true,
+      "config": {
+        "hostname": "ISP-RTR",
+        "domainLookup": true,
+        "passwordEncryption": false,
+        "interfaces": {
+          "GigabitEthernet0/0": {
+            "name": "GigabitEthernet0/0",
+            "adminUp": true,
+            "ip": "203.0.113.1",
+            "mask": "255.255.255.0",
+            "mode": "access"
+          },
+          "GigabitEthernet0/1": {
+            "name": "GigabitEthernet0/1",
+            "adminUp": false,
+            "mode": "access"
+          },
+          "Serial0/0/0": {
+            "name": "Serial0/0/0",
+            "adminUp": true,
+            "ip": "198.51.100.2",
+            "mask": "255.255.255.248",
+            "mode": "access"
+          },
+          "Serial0/0/1": {
+            "name": "Serial0/0/1",
+            "adminUp": false,
+            "mode": "access"
+          }
+        },
+        "staticRoutes": [],
+        "ipRouting": true,
+        "lines": {
+          "con 0": {
+            "login": false
+          },
+          "vty 0 4": {
+            "login": false
+          }
+        },
+        "vlans": {
+          "1": "default"
+        },
+        "stpPriority": 32768,
+        "dhcpExcluded": [],
+        "dhcpPools": []
+      },
+      "startupConfig": {
+        "hostname": "ISP-RTR",
+        "domainLookup": true,
+        "passwordEncryption": false,
+        "interfaces": {
+          "GigabitEthernet0/0": {
+            "name": "GigabitEthernet0/0",
+            "adminUp": true,
+            "ip": "203.0.113.1",
+            "mask": "255.255.255.0",
+            "mode": "access"
+          },
+          "GigabitEthernet0/1": {
+            "name": "GigabitEthernet0/1",
+            "adminUp": false,
+            "mode": "access"
+          },
+          "Serial0/0/0": {
+            "name": "Serial0/0/0",
+            "adminUp": true,
+            "ip": "198.51.100.2",
+            "mask": "255.255.255.248",
+            "mode": "access"
+          },
+          "Serial0/0/1": {
+            "name": "Serial0/0/1",
+            "adminUp": false,
+            "mode": "access"
+          }
+        },
+        "staticRoutes": [],
+        "ipRouting": true,
+        "lines": {
+          "con 0": {
+            "login": false
+          },
+          "vty 0 4": {
+            "login": false
+          }
+        },
+        "vlans": {
+          "1": "default"
+        },
+        "stpPriority": 32768,
+        "dhcpExcluded": [],
+        "dhcpPools": []
+      }
+    },
+    {
+      "id": "srv0",
+      "vendorId": "cisco",
+      "modelId": "generic_server",
+      "displayName": "Public-Web",
+      "x": 640.0,
+      "y": 220.0,
+      "poweredOn": true,
+      "config": {
+        "hostname": "Public-Web",
+        "domainLookup": true,
+        "passwordEncryption": false,
+        "interfaces": {
+          "FastEthernet0": {
+            "name": "FastEthernet0",
+            "adminUp": true,
+            "ip": "203.0.113.10",
+            "mask": "255.255.255.0",
+            "mode": "access"
+          }
+        },
+        "staticRoutes": [],
+        "ipRouting": false,
+        "host": {
+          "dhcp": false,
+          "gateway": "203.0.113.1"
+        },
+        "lines": {
+          "con 0": {
+            "login": false
+          },
+          "vty 0 4": {
+            "login": false
+          }
+        },
+        "vlans": {
+          "1": "default"
+        },
+        "stpPriority": 32768,
+        "dhcpExcluded": [],
+        "dhcpPools": [],
+        "services": {
+          "dhcpEnabled": false,
+          "dnsEnabled": true,
+          "httpEnabled": true,
+          "dnsRecords": [
+            {
+              "name": "ext.lab.local",
+              "type": "a",
+              "value": "203.0.113.10"
+            }
+          ],
+          "httpPages": {
+            "/index.html": "<html><body><h1>Public Web Server</h1><p>Reached ext.lab.local through PAT Overload &amp; Extended ACL FIREWALL!</p></body></html>"
+          }
+        }
+      }
+    }
+  ],
+  "links": [
+    {
+      "id": "lnk_1",
+      "cable": "copperStraight",
+      "a": "pc0:FastEthernet0",
+      "b": "sw0:FastEthernet0/1"
+    },
+    {
+      "id": "lnk_2",
+      "cable": "copperStraight",
+      "a": "pc1:FastEthernet0",
+      "b": "sw0:FastEthernet0/2"
+    },
+    {
+      "id": "lnk_3",
+      "cable": "copperStraight",
+      "a": "r0:GigabitEthernet0/0",
+      "b": "sw0:GigabitEthernet0/1"
+    },
+    {
+      "id": "lnk_4",
+      "cable": "serialDce",
+      "a": "r0:Serial0/0/0",
+      "b": "r1:Serial0/0/0",
+      "dce": "r0:Serial0/0/0"
+    },
+    {
+      "id": "lnk_5",
+      "cable": "copperCross",
+      "a": "r1:GigabitEthernet0/0",
+      "b": "srv0:FastEthernet0"
+    }
+  ],
+  "notes": [
+    {
+      "id": "note_1",
+      "x": 20.0,
+      "y": 12.0,
+      "text": "Inside LAN: 192.168.1.0/24\nPAT Overload on S0/0/0\nStatic NAT: .20 -> 198.51.100.5",
+      "colorHex": "#FFF59D"
+    },
+    {
+      "id": "note_2",
+      "x": 250.0,
+      "y": 12.0,
+      "text": "ACL FIREWALL (G0/0 in)\nDenies TCP:23 & .20 HTTP\nPermits Web/DNS/ICMP",
+      "colorHex": "#FFF59D"
+    },
+    {
+      "id": "note_3",
+      "x": 465.0,
+      "y": 310.0,
+      "text": "Public Web + DNS: 203.0.113.10\nhttp://ext.lab.local/index.html",
+      "colorHex": "#FFF59D"
+    }
+  ],
+  "scenarios": []
+}

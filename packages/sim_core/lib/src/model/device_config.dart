@@ -834,6 +834,12 @@ final class DeviceConfig {
   List<StaticNatRule> staticNatRules;
   List<PatOverloadRule> patRules;
   Map<String, Ipv4Address> ipHosts;
+  String? domainName;
+  int rsaKeyBits;
+  int sshVersion;
+  Map<String, String> localUsers;
+  String vtyTransportInput; // 'telnet' | 'ssh' | 'all' | 'none'
+  bool vtyLoginLocal;
 
   DeviceConfig({
     required this.hostname,
@@ -859,6 +865,12 @@ final class DeviceConfig {
     List<StaticNatRule>? staticNatRules,
     List<PatOverloadRule>? patRules,
     Map<String, Ipv4Address>? ipHosts,
+    this.domainName,
+    this.rsaKeyBits = 0,
+    this.sshVersion = 2,
+    Map<String, String>? localUsers,
+    this.vtyTransportInput = 'telnet',
+    this.vtyLoginLocal = false,
   })  : interfaces = interfaces ?? <String, InterfaceConfig>{},
         staticRoutes = staticRoutes ?? <StaticRoute>[],
         lines = lines ?? <String, LineConfig>{'con 0': LineConfig(), 'vty 0 4': LineConfig()},
@@ -868,7 +880,8 @@ final class DeviceConfig {
         accessLists = accessLists ?? <String, AccessListConfig>{},
         staticNatRules = staticNatRules ?? <StaticNatRule>[],
         patRules = patRules ?? <PatOverloadRule>[],
-        ipHosts = ipHosts ?? <String, Ipv4Address>{};
+        ipHosts = ipHosts ?? <String, Ipv4Address>{},
+        localUsers = localUsers ?? <String, String>{};
 
   DeviceConfig copy() => DeviceConfig(
         hostname: hostname,
@@ -894,6 +907,12 @@ final class DeviceConfig {
         staticNatRules: [for (final r in staticNatRules) r.copy()],
         patRules: [for (final r in patRules) r.copy()],
         ipHosts: Map<String, Ipv4Address>.of(ipHosts),
+        domainName: domainName,
+        rsaKeyBits: rsaKeyBits,
+        sshVersion: sshVersion,
+        localUsers: Map<String, String>.of(localUsers),
+        vtyTransportInput: vtyTransportInput,
+        vtyLoginLocal: vtyLoginLocal,
       );
 
   Map<String, Object?> toJson() => {
@@ -926,6 +945,14 @@ final class DeviceConfig {
           'patRules': [for (final r in patRules) r.toJson()],
         if (ipHosts.isNotEmpty)
           'ipHosts': {for (final e in ipHosts.entries) e.key: e.value.toString()},
+        if (domainName != null) 'domainName': domainName,
+        if (rsaKeyBits != 0) 'rsaKeyBits': rsaKeyBits,
+        if (sshVersion != 2) 'sshVersion': sshVersion,
+        if (localUsers.isNotEmpty)
+          'localUsers': Map<String, String>.of(localUsers),
+        if (vtyTransportInput != 'telnet')
+          'vtyTransportInput': vtyTransportInput,
+        if (vtyLoginLocal) 'vtyLoginLocal': true,
       };
 
   factory DeviceConfig.fromJson(Map<String, Object?> json) {
@@ -934,6 +961,7 @@ final class DeviceConfig {
     final rawVlans = (json['vlans'] as Map? ?? const {'1': 'default'}).cast<String, Object?>();
     final rawAcls = (json['accessLists'] as Map? ?? const {}).cast<String, Object?>();
     final rawIpHosts = (json['ipHosts'] as Map? ?? const {}).cast<String, Object?>();
+    final rawLocalUsers = (json['localUsers'] as Map? ?? const {}).cast<String, Object?>();
     return DeviceConfig(
       hostname: json['hostname']! as String,
       enableSecret: json['enableSecret'] as String?,
@@ -990,6 +1018,14 @@ final class DeviceConfig {
         for (final e in rawIpHosts.entries)
           e.key: Ipv4Address.parse(e.value! as String),
       },
+      domainName: json['domainName'] as String?,
+      rsaKeyBits: (json['rsaKeyBits'] as int?) ?? 0,
+      sshVersion: (json['sshVersion'] as int?) ?? 2,
+      localUsers: {
+        for (final e in rawLocalUsers.entries) e.key: e.value! as String,
+      },
+      vtyTransportInput: (json['vtyTransportInput'] as String?) ?? 'telnet',
+      vtyLoginLocal: (json['vtyLoginLocal'] as bool?) ?? false,
     );
   }
 }
