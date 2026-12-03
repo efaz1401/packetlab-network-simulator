@@ -1,0 +1,35 @@
+{
+    "name": "PacketLab Network Simulator",
+    "short_name": "PacketLab",
+    "start_url": ".",
+    "display": "standalone",
+    "background_color": "#0d1b2a",
+    "theme_color": "#1B4965",
+    "description": "Free online & offline Cisco IOS network simulator for CCNA labs — works in any browser or Android device with zero login.",
+    "orientation": "any",
+    "prefer_related_applications": false,
+    "icons": [
+        {
+            "src": "icons/Icon-192.png",
+            "sizes": "192x192",
+            "type": "image/png"
+        },
+        {
+            "src": "icons/Icon-512.png",
+            "sizes": "512x512",
+            "type": "image/png"
+        },
+        {
+            "src": "icons/Icon-maskable-192.png",
+            "sizes": "192x192",
+            "type": "image/png",
+            "purpose": "maskable"
+        },
+        {
+            "src": "icons/Icon-maskable-512.png",
+            "sizes": "512x512",
+            "type": "image/png",
+            "purpose": "maskable"
+        }
+    ]
+}

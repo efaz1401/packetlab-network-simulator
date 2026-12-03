@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://efaz1401.github.io/packetlab-network-simulator/sitemap.xml

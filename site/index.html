@@ -1,0 +1,511 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PacketLab — Free Online Cisco IOS Network Simulator &amp; CCNA Lab (Browser + Android)</title>
+  <meta name="description" content="Practice Cisco IOS routers, switches, VLANs, STP, OSPF, DHCP, NAT, ACLs, and SSH right in your browser or offline on Android. Free Packet Tracer alternative — no phone, no PC install, and no NetAcad login required." />
+  <meta name="keywords" content="free online network simulator, cisco ios simulator online, packet tracer alternative online, ccna lab simulator browser, network simulator no login, offline android network simulator, vlan ospf dhcp nat acl lab" />
+  <meta name="robots" content="index, follow" />
+  <meta name="theme-color" content="#0d1b2a" />
+  <link rel="canonical" href="https://efaz1401.github.io/packetlab-network-simulator/" />
+
+  <!-- Open Graph -->
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="PacketLab Network Simulator" />
+  <meta property="og:title" content="PacketLab — Free Online Cisco IOS Network Simulator &amp; CCNA Lab" />
+  <meta property="og:description" content="Build routers, switches, VLANs, OSPF, DHCP relay, NAT/PAT, ACLs, and SSH labs directly in your browser (no phone or PC install needed) or as an 18.4 MB offline Android APK." />
+  <meta property="og:url" content="https://efaz1401.github.io/packetlab-network-simulator/" />
+  <meta property="og:image" content="https://efaz1401.github.io/packetlab-network-simulator/screenshots/04-stp-simulation-mode.png" />
+
+  <!-- Twitter Card -->
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="PacketLab — Free Browser &amp; Android Network Simulator" />
+  <meta name="twitter:description" content="Free, open-source Cisco IOS CLI &amp; visual L1–L7 packet simulator. Run instantly in any browser with zero login or download the 18.4 MB offline Android APK." />
+  <meta name="twitter:image" content="https://efaz1401.github.io/packetlab-network-simulator/screenshots/04-stp-simulation-mode.png" />
+
+  <!-- Structured Data (JSON-LD) -->
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "WebApplication",
+        "name": "PacketLab Network Simulator",
+        "alternateName": "PacketLab",
+        "url": "https://efaz1401.github.io/packetlab-network-simulator/app/",
+        "applicationCategory": "EducationalApplication",
+        "operatingSystem": "Web Browser (Chrome, Firefox, Safari, Edge), Android 8.0+",
+        "browserRequirements": "Requires modern web browser with JavaScript and WebGL/Canvas support",
+        "softwareVersion": "1.1.0-beta",
+        "isAccessibleForFree": true,
+        "offers": {
+          "@type": "Offer",
+          "price": "0",
+          "priceCurrency": "USD"
+        },
+        "description": "Independent, clean-room educational network simulator supporting Cisco-style IOS CLI, animated L1–L7 packet simulation, 7 guided CCNA-style starter labs, and offline Android APK.",
+        "downloadUrl": "https://github.com/efaz1401/packetlab-network-simulator/releases/latest",
+        "screenshot": "https://efaz1401.github.io/packetlab-network-simulator/screenshots/04-stp-simulation-mode.png",
+        "featureList": [
+          "Runs directly in any desktop, Chromebook, tablet, or mobile browser with no login",
+          "18.4 MB offline Android APK with zero INTERNET permission",
+          "Cisco-style IOS CLI with Tab completion, ? help, output pipes, and Quick Config sync",
+          "Simulated Ethernet II, IEEE 802.3/LLC, 802.1Q VLANs, 802.1D STP, Port Security, ARP, IPv4, ICMP, Static Routing, RIPv2, OSPF, DHCP & Relay, DNS, HTTP, Telnet, SSHv2, IPv4 ACLs, Static NAT & PAT",
+          "Step-by-step Simulation Mode with 3-tab OSI Model PDU Inspector and Challenge Me quizzes",
+          "7 ready-to-run starter labs covering Switched LAN, Static Routing, Router-on-a-Stick, OSPF + DHCP, STP + Web/DNS, NAT/PAT + ACLs, and Port Security + SSH"
+        ],
+        "codeRepository": "https://github.com/efaz1401/packetlab-network-simulator",
+        "license": "https://opensource.org/licenses/MIT"
+      },
+      {
+        "@type": "FAQPage",
+        "mainEntity": [
+          {
+            "@type": "Question",
+            "name": "Can I practice Cisco networking without an Android phone or Windows PC?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Yes. PacketLab runs 100% client-side in any modern web browser on Windows, macOS, Linux, Chromebooks, school lab computers, iPads, and iPhones without installing software or owning an Android phone. If you do have an Android phone and no PC, you can also sideload the 18.4 MB offline Android APK."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Does PacketLab require a Cisco NetAcad account or internet connection?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "No. PacketLab requires zero accounts, zero logins, and zero backend servers. The Android APK declares zero INTERNET permission and runs completely offline, and the browser version executes the entire simulation engine locally in your browser tab."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Which CCNA protocols and Cisco IOS commands are supported?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "PacketLab supports Ethernet II, IEEE 802.3/LLC/SNAP, Cisco HDLC, ARP, IPv4, ICMP, 802.1Q VLANs and Router-on-a-Stick sub-interfaces, DTP, 802.1D STP, Port Security, CDP, DHCP server and DHCP Relay (ip helper-address), DNS, HTTP web server/browser, Telnet, SSHv2 VTY, Standard and Extended IPv4 ACLs, Static NAT and PAT Overload, Static Routing, RIPv2, and Single-Area OSPF across 12 interactive IOS CLI modes."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Can PacketLab open Cisco .pkt or .pka files?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "No. PacketLab is an independent clean-room educational simulator not affiliated with Cisco Systems, Inc. It uses an open, human-readable .apt.json file format instead of Cisco's proprietary encrypted .pkt or .pka archives."
+            }
+          }
+        ]
+      }
+    ]
+  }
+  </script>
+
+  <style>
+    :root {
+      --bg: #0b1320;
+      --surface: #132033;
+      --surface-2: #1a2b44;
+      --border: rgba(148, 163, 184, 0.18);
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --accent-strong: #0284c7;
+      --green: #34d399;
+      --amber: #fbbf24;
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: radial-gradient(circle at top center, #132842 0%, var(--bg) 52%);
+      color: var(--text);
+      line-height: 1.6;
+    }
+    a { color: var(--accent); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    .container { max-width: 1100px; margin: 0 auto; padding: 0 20px; }
+
+    /* Nav */
+    header {
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      backdrop-filter: blur(12px);
+      background: rgba(11, 19, 32, 0.82);
+      border-bottom: 1px solid var(--border);
+    }
+    .nav {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      height: 64px;
+      gap: 16px;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 700;
+      font-size: 1.08rem;
+      color: var(--text);
+    }
+    .brand-dot {
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      background: var(--green);
+      box-shadow: 0 0 12px var(--green);
+    }
+    .nav-links { display: flex; align-items: center; gap: 20px; font-size: 0.94rem; }
+    .nav-links a { color: var(--muted); }
+    .nav-links a:hover { color: var(--text); text-decoration: none; }
+
+    /* Hero */
+    .hero {
+      padding: 68px 0 48px;
+      text-align: center;
+    }
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 14px;
+      border-radius: 999px;
+      background: rgba(56, 189, 248, 0.12);
+      border: 1px solid rgba(56, 189, 248, 0.3);
+      color: #7dd3fc;
+      font-size: 0.85rem;
+      font-weight: 600;
+      margin-bottom: 20px;
+    }
+    h1 {
+      font-size: clamp(2rem, 5vw, 3.35rem);
+      line-height: 1.12;
+      letter-spacing: -0.025em;
+      margin: 0 auto 18px;
+      max-width: 820px;
+    }
+    .hero-sub {
+      color: var(--muted);
+      font-size: clamp(1.02rem, 2.2vw, 1.2rem);
+      max-width: 720px;
+      margin: 0 auto 30px;
+    }
+    .cta-row {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 14px;
+      margin-bottom: 20px;
+    }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      padding: 14px 24px;
+      border-radius: 12px;
+      font-weight: 700;
+      font-size: 1rem;
+      transition: transform 0.15s ease, background 0.15s ease;
+    }
+    .btn:hover { transform: translateY(-1px); text-decoration: none; }
+    .btn-primary {
+      background: linear-gradient(135deg, #38bdf8, #0284c7);
+      color: #06121f;
+      box-shadow: 0 10px 28px rgba(2, 132, 199, 0.35);
+    }
+    .btn-secondary {
+      background: var(--surface-2);
+      color: var(--text);
+      border: 1px solid var(--border);
+    }
+    .btn-secondary:hover { background: #223756; }
+    .hero-meta {
+      font-size: 0.88rem;
+      color: var(--muted);
+    }
+
+    /* Sections */
+    section { padding: 48px 0; }
+    h2 {
+      font-size: clamp(1.5rem, 3vw, 2rem);
+      letter-spacing: -0.02em;
+      margin: 0 0 10px;
+    }
+    .section-lead { color: var(--muted); margin: 0 0 28px; max-width: 720px; }
+
+    .grid-3 {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+      gap: 18px;
+    }
+    .grid-2 {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+      gap: 18px;
+    }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 22px;
+    }
+    .card h3 { margin: 0 0 8px; font-size: 1.08rem; }
+    .card p { margin: 0; color: var(--muted); font-size: 0.95rem; }
+    .badge {
+      display: inline-block;
+      font-size: 0.78rem;
+      font-weight: 700;
+      padding: 3px 9px;
+      border-radius: 6px;
+      margin-bottom: 10px;
+      background: rgba(52, 211, 153, 0.14);
+      color: var(--green);
+    }
+    .badge.amber { background: rgba(251, 191, 36, 0.14); color: var(--amber); }
+
+    /* Screenshots */
+    .shots {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+      gap: 18px;
+    }
+    .shot {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 12px;
+      text-align: center;
+    }
+    .shot img {
+      width: 100%;
+      height: auto;
+      border-radius: 10px;
+      display: block;
+      margin-bottom: 10px;
+      border: 1px solid rgba(255,255,255,0.06);
+    }
+    .shot figcaption { font-size: 0.88rem; color: var(--muted); }
+    .shot strong { color: var(--text); display: block; margin-bottom: 2px; }
+
+    /* Protocol chips */
+    .chips { display: flex; flex-wrap: wrap; gap: 8px; }
+    .chip {
+      padding: 6px 12px;
+      border-radius: 999px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      font-size: 0.86rem;
+      color: #cbd5e1;
+    }
+
+    /* FAQ */
+    details {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 16px 20px;
+      margin-bottom: 12px;
+    }
+    summary {
+      cursor: pointer;
+      font-weight: 600;
+      font-size: 1rem;
+      list-style: none;
+    }
+    summary::-webkit-details-marker { display: none; }
+    details p { margin: 10px 0 0; color: var(--muted); font-size: 0.95rem; }
+
+    footer {
+      border-top: 1px solid var(--border);
+      padding: 36px 0 56px;
+      color: var(--muted);
+      font-size: 0.88rem;
+    }
+    @media (max-width: 640px) {
+      .nav-links { display: none; }
+      .hero { padding-top: 44px; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="container nav">
+      <div class="brand">
+        <span class="brand-dot" aria-hidden="true"></span>
+        <span>PacketLab</span>
+      </div>
+      <nav class="nav-links" aria-label="Primary">
+        <a href="#access">Learn Anywhere</a>
+        <a href="#labs">7 Starter Labs</a>
+        <a href="#screenshots">Screenshots</a>
+        <a href="#faq">FAQ</a>
+        <a href="https://github.com/efaz1401/packetlab-network-simulator">Source Code</a>
+      </nav>
+    </div>
+  </header>
+
+  <main>
+    <section class="hero">
+      <div class="container">
+        <div class="pill">Open-Source • No NetAcad Login • Browser + Offline Android</div>
+        <h1>Free Cisco IOS Network Simulator — Right in Your Browser or Phone</h1>
+        <p class="hero-sub">
+          Don't have an Android phone? Open PacketLab instantly in any browser on a Chromebook, school lab computer, Mac, Linux laptop, or iPhone.
+          Don't have a PC? Install the 18.4 MB offline Android APK. Build real topologies, run Cisco-style IOS commands, and step through L1–L7 packets for free.
+        </p>
+        <div class="cta-row">
+          <a class="btn btn-primary" href="./app/">▶ Launch Live Simulator in Browser</a>
+          <a class="btn btn-secondary" href="https://github.com/efaz1401/packetlab-network-simulator/releases/latest">⬇ Download Android APK (18.4 MB)</a>
+          <a class="btn btn-secondary" href="https://github.com/efaz1401/packetlab-network-simulator">View on GitHub</a>
+        </div>
+        <div class="hero-meta">
+          v1.1.0-beta • 174/174 automated tests passing • Zero INTERNET permission on Android • MIT License
+        </div>
+      </div>
+    </section>
+
+    <section id="access">
+      <div class="container">
+        <h2>Built for Students Without Expensive Hardware</h2>
+        <p class="section-lead">
+          Desktop simulators require a heavy PC install and login accounts, while mobile-only apps lock out students without an Android phone. PacketLab removes both barriers.
+        </p>
+        <div class="grid-3">
+          <div class="card">
+            <span class="badge">No Phone Required</span>
+            <h3>Instant Browser Simulator</h3>
+            <p>Launch directly in Chrome, Firefox, Safari, or Edge on any school lab PC, Chromebook, Mac, Linux machine, iPad, or iPhone — zero installation and zero login.</p>
+          </div>
+          <div class="card">
+            <span class="badge">No PC Required</span>
+            <h3>18.4 MB Offline Android APK</h3>
+            <p>Practice CCNA labs on any Android 8.0+ phone with a touch-optimized IOS accessory bar (<code>Tab</code>, <code>?</code>, <code>/</code>, <code>Ctrl+C</code>, <code>Ctrl+Z</code>) and zero <code>INTERNET</code> permission.</p>
+          </div>
+          <div class="card">
+            <span class="badge">Visual Learning</span>
+            <h3>Step-by-Step OSI PDU Inspector</h3>
+            <p>Watch ARP, STP, ICMP, DHCP, DNS, HTTP, and OSPF frames travel hop-by-hop, inspect decoded L1–L7 headers, and test yourself with built-in <strong>Challenge Me</strong> quizzes.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="protocols">
+      <div class="container">
+        <h2>Supported Devices &amp; CCNA Protocols</h2>
+        <p class="section-lead">
+          Powered by a clean-room discrete-event engine simulating 7 hardware templates (<code>Cisco 1941</code>, <code>2911</code>, <code>Catalyst 2960</code>, <code>3560 L3</code>, <code>PC</code>, <code>Server</code>, <code>Hub</code>) across 12 interactive IOS CLI modes.
+        </p>
+        <div class="chips">
+          <span class="chip">Ethernet II &amp; IEEE 802.3/LLC</span>
+          <span class="chip">802.1Q VLANs &amp; Router-on-a-Stick</span>
+          <span class="chip">802.1D STP Blocking</span>
+          <span class="chip">Switch Port Security</span>
+          <span class="chip">DTP &amp; CDP</span>
+          <span class="chip">ARP &amp; IPv4</span>
+          <span class="chip">ICMP Ping &amp; Traceroute</span>
+          <span class="chip">Static Routing (Floating AD)</span>
+          <span class="chip">RIPv2</span>
+          <span class="chip">Single-Area OSPF</span>
+          <span class="chip">DHCP Server &amp; Relay (ip helper-address)</span>
+          <span class="chip">DNS &amp; HTTP Web Browser</span>
+          <span class="chip">Standard &amp; Extended IPv4 ACLs</span>
+          <span class="chip">Static NAT &amp; PAT Overload</span>
+          <span class="chip">Telnet &amp; SSHv2 VTY</span>
+          <span class="chip">IOS Output Pipes (| include/section)</span>
+        </div>
+      </div>
+    </section>
+
+    <section id="labs">
+      <div class="container">
+        <h2>7 Guided CCNA Starter Labs Included</h2>
+        <p class="section-lead">Open the simulator and pick any pre-built lab immediately — no setup files needed.</p>
+        <div class="grid-2">
+          <div class="card"><h3>01 — Basic Switched LAN</h3><p>2 PCs + Catalyst 2960 Switch covering ARP resolution, CAM MAC learning, and ICMP ping.</p></div>
+          <div class="card"><h3>02 — Static Routing over Serial WAN</h3><p>2× Cisco 1941 routers over Serial DCE/DTE links with clock rate and static <code>ip route</code>.</p></div>
+          <div class="card"><h3>03 — Router-on-a-Stick Inter-VLAN Routing</h3><p>VLAN 10 &amp; 20 over an 802.1Q trunk with Cisco 1941 sub-interfaces.</p></div>
+          <div class="card"><h3>04 — OSPF Area 0 &amp; Router DHCP</h3><p>Dynamic OSPF neighbor adjacency plus live 4-way DHCP DORA lease assignment.</p></div>
+          <div class="card"><h3>05 — Redundant STP Loop + DNS &amp; Web Server</h3><p>2× Catalyst 2960 STP blocking (Amber <code>Altn BLK</code> port) + local DNS and HTTP web browsing.</p></div>
+          <div class="card"><h3>06 — NAT/PAT &amp; Extended ACL Firewall</h3><p>Static NAT, PAT interface overload, and extended IPv4 ACL filtering with hit counters.</p></div>
+          <div class="card"><h3>07 — Switch Port Security &amp; SSH Management</h3><p>Catalyst 2960 sticky MAC port security (<code>err-disabled</code>) and SSHv2 RSA VTY login.</p></div>
+        </div>
+      </div>
+    </section>
+
+    <section id="screenshots">
+      <div class="container">
+        <h2>Inside PacketLab</h2>
+        <p class="section-lead">Real screenshots captured from live emulator verification runs.</p>
+        <div class="shots">
+          <figure class="shot">
+            <img src="./screenshots/03-starter-labs.png" alt="PacketLab 7 bundled CCNA starter labs" loading="lazy" />
+            <figcaption><strong>7 Guided Starter Labs</strong>Jump right into VLAN, OSPF, STP, NAT, ACL, and SSH labs.</figcaption>
+          </figure>
+          <figure class="shot">
+            <img src="./screenshots/04-stp-simulation-mode.png" alt="Simulation mode showing STP blocking port and packet envelopes" loading="lazy" />
+            <figcaption><strong>Visual Simulation Mode</strong>Live Green/Amber/Red link lights, zoom bar, and playback scrubber.</figcaption>
+          </figure>
+          <figure class="shot">
+            <img src="./screenshots/05-ios-cli-terminal.png" alt="Cisco IOS CLI terminal with touch accessory keys" loading="lazy" />
+            <figcaption><strong>Interactive IOS CLI</strong>Tab completion, <code>?</code> context help, error carets, and output pipes.</figcaption>
+          </figure>
+          <figure class="shot">
+            <img src="./screenshots/07-pdu-osi-inspector.png" alt="3-tab OSI Model PDU Inspector with Challenge Me quiz" loading="lazy" />
+            <figcaption><strong>OSI Model PDU Inspector</strong>Inspect In/Out L1–L7 steps and test knowledge with Challenge Me.</figcaption>
+          </figure>
+        </div>
+      </div>
+    </section>
+
+    <section id="limitations">
+      <div class="container">
+        <h2>Honest Scope &amp; Limitations</h2>
+        <div class="card">
+          <span class="badge amber">Clean-Room Educational Scope</span>
+          <p>
+            PacketLab is an independent educational simulator built from public RFCs and CLI specifications — <strong>not affiliated with Cisco Systems, Inc.</strong>
+            It uses open <code>.apt.json</code> files (no proprietary <code>.pkt</code>/<code>.pka</code> support), provides a Logical 2D workspace (no Physical/Rack view),
+            is IPv4-only (no IPv6, BGP, EIGRP, VTP, RSTP/MSTP, EtherChannel, Wireless, or IoT), and simulates SSHv2/RSA control-plane credentials offline without real cryptographic sockets.
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <section id="faq">
+      <div class="container">
+        <h2>Frequently Asked Questions</h2>
+        <details open>
+          <summary>Can I practice Cisco networking without an Android phone or Windows PC?</summary>
+          <p>Yes. PacketLab runs 100% client-side in any modern web browser on Windows, macOS, Linux, Chromebooks, school lab computers, iPads, and iPhones without installing software or owning an Android phone. If you do have an Android phone and no PC, you can also sideload the 18.4 MB offline Android APK.</p>
+        </details>
+        <details>
+          <summary>Does PacketLab require a Cisco NetAcad account or internet connection?</summary>
+          <p>No. PacketLab requires zero accounts, zero logins, and zero backend servers. The Android APK declares zero INTERNET permission and runs completely offline, and the browser version executes the entire simulation engine locally in your browser tab.</p>
+        </details>
+        <details>
+          <summary>Which CCNA protocols and Cisco IOS commands are supported?</summary>
+          <p>PacketLab supports Ethernet II, IEEE 802.3/LLC/SNAP, Cisco HDLC, ARP, IPv4, ICMP, 802.1Q VLANs and Router-on-a-Stick sub-interfaces, DTP, 802.1D STP, Port Security, CDP, DHCP server and DHCP Relay (ip helper-address), DNS, HTTP web server/browser, Telnet, SSHv2 VTY, Standard and Extended IPv4 ACLs, Static NAT and PAT Overload, Static Routing, RIPv2, and Single-Area OSPF across 12 interactive IOS CLI modes.</p>
+        </details>
+        <details>
+          <summary>Can PacketLab open Cisco .pkt or .pka files?</summary>
+          <p>No. PacketLab is an independent clean-room educational simulator not affiliated with Cisco Systems, Inc. It uses an open, human-readable .apt.json file format instead of Cisco's proprietary encrypted .pkt or .pka archives.</p>
+        </details>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="container">
+      <p>
+        <strong>PacketLab Network Simulator</strong> — Independent open-source educational project (MIT License). Not affiliated with or endorsed by Cisco Systems, Inc.
+        &nbsp;•&nbsp; <a href="./app/">Launch Web Simulator</a>
+        &nbsp;•&nbsp; <a href="https://github.com/efaz1401/packetlab-network-simulator/releases/latest">Android APK</a>
+        &nbsp;•&nbsp; <a href="https://github.com/efaz1401/packetlab-network-simulator">GitHub Repository</a>
+      </p>
+    </div>
+  </footer>
+</body>
+</html>
